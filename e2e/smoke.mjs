@@ -108,7 +108,9 @@ function routesFromNav(file) {
   const routes = [];
   // Routes that exist only behind the v2 flag (lib/v2flag.ts) are not mounted
   // in a default console, so a default-flag sweep must not visit them.
-  const v2Only = new Set(["/releases"]);
+  // "/rollout" is the old Publish & rollout page, now a redirect to
+  // /releases (a flow below checks it), so it is not swept as a page.
+  const v2Only = new Set(["/releases", "/rollout"]);
   for (const m of src.matchAll(/\bto:\s*"([^"]+)"/g)) {
     if (v2Only.has(m[1])) continue;
     if (!routes.includes(m[1])) routes.push(m[1]);
@@ -663,8 +665,8 @@ async function main() {
     const firstLink = page.locator('a[href^="/releases/"]').first();
     if ((await firstLink.count()) > 0) {
       await firstLink.click();
-      await page.getByRole("heading", { name: "Checks" }).waitFor();
-      await page.getByRole("heading", { name: "History" }).waitFor();
+      await page.getByRole("heading", { name: "Checks", exact: true }).waitFor();
+      await page.getByRole("heading", { name: "History", exact: true }).waitFor();
     }
     assertClean("flow: v2 releases", watcher.state);
   });
@@ -686,6 +688,79 @@ async function main() {
     await page.getByRole("columnheader", { name: "State" }).waitFor();
     await page.getByRole("columnheader", { name: "Latest change" }).waitFor();
     assertClean("flow: v2 policies", watcher.state);
+  });
+
+  // ---- 3e. v2: pause, resume and promote a release; old rollout link; requests ----
+  await step("flow: v2 pause, resume and promote a release", async () => {
+    await budget.reserve("v2 release actions flow");
+    watcher.reset();
+    const releases = await apiGet("/api/v1/fleet-releases", "releases");
+    const target = releases.find((r) => r.type === "policy" && r.status === "rolling");
+    if (!target) throw new Error("the seed has no rolling policy release");
+    const key = `${target.type}:${target.id}`;
+    const status = async () =>
+      (await apiGet("/api/v1/fleet-releases", "releases")).find((r) => `${r.type}:${r.id}` === key);
+    await open(`/releases/${encodeURIComponent(key)}`);
+    const panel = page.getByRole("region", { name: "Release" });
+    // Each action asks for a reason, then the release's own engine does it.
+    const act = async (button, confirm, reason) => {
+      await panel.getByRole("button", { name: button, exact: true }).click();
+      await page.getByRole("textbox").last().fill(reason);
+      await page.getByRole("button", { name: confirm, exact: true }).last().click();
+    };
+    await act("Pause", "Pause", "E2E: disk alerts on the pilot machines");
+    await page.getByText("Paused", { exact: true }).first().waitFor();
+    if ((await status())?.status !== "paused") throw new Error("the backend does not show the release paused");
+
+    await act("Resume with a reason", "Resume", "E2E: alerts cleared");
+    await page.getByText("Rolling out", { exact: true }).first().waitFor();
+    if ((await status())?.status !== "rolling") throw new Error("the backend does not show the release rolling again");
+
+    const before = (await status()).ring;
+    await act("Promote", "Promote", "E2E: pilot looks healthy");
+    await page.waitForFunction(() => !document.querySelector('[role="alert"]'), null, { timeout: 5000 }).catch(() => {});
+    const after = await status();
+    if (!(after.ring > before)) throw new Error(`promote left the release in ring ${after.ring} (was ${before})`);
+    // Every step is on its history.
+    for (const word of ["Paused", "Resumed", "Promoted"]) {
+      await page.getByLabel("History").getByText(new RegExp(word, "i")).first().waitFor();
+    }
+    await page.screenshot({ path: path.join(OUT, "light", "flow-release-actions.png"), fullPage: true });
+    assertClean("flow: release actions", watcher.state);
+  });
+
+  await step("flow: v2 the old Publish & rollout address lands on Releases and its settings moved", async () => {
+    await budget.reserve("v2 rollout redirect flow");
+    watcher.reset();
+    await open("/rollout");
+    await page.waitForURL(/\/releases$/);
+    await page.getByRole("heading", { name: "Releases" }).waitFor();
+    await open("/settings/rollout");
+    await page.getByRole("heading", { name: "Rollout" }).waitFor();
+    await page.getByLabel("Promotion window and freezes").waitFor();
+    assertClean("flow: v2 rollout redirect", watcher.state);
+  });
+
+  await step("flow: v2 ask for approval, see its step, and the requester cannot decide it", async () => {
+    await budget.reserve("v2 request flow");
+    watcher.reset();
+    const title = `E2E: temporary access ${Date.now()}`;
+    await open("/approval-inbox");
+    await page.getByRole("button", { name: "Ask for approval" }).click();
+    await page.locator("#nr-title").fill(title);
+    await page.locator("#nr-reason").fill("E2E: quarterly audit needs read access this week");
+    await page.getByRole("button", { name: "Submit" }).click();
+    const row = page.locator("tbody tr", { hasText: title }).first();
+    await row.waitFor();
+    // The row says which step the request is at.
+    await row.getByText("Approval 0/1").waitFor();
+    await row.getByRole("button", { name: "Open" }).click();
+    await page.getByText("the requester cannot decide their own request").waitFor();
+    // The requester can still withdraw it; it then leaves the waiting list.
+    await page.getByRole("button", { name: "Withdraw" }).click();
+    await page.locator("tbody tr", { hasText: title }).first().waitFor({ state: "detached" });
+    await page.screenshot({ path: path.join(OUT, "light", "flow-request.png"), fullPage: true });
+    assertClean("flow: v2 request", watcher.state);
   });
 
   return finish(browser);

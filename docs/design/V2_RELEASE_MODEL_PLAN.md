@@ -21,7 +21,7 @@ is now on by default (`?v2=0` turns it off).
 | 17–19 Overview additions | Done |
 | 20–21 Incident and Events State | Done |
 | 22 Parity tests | Done |
-| 23 End-to-end tests | Partly: Releases list and detail, and the old-link redirect. **Not built: the release → pause → resume → promote flow, and request-and-decide** |
+| 23 End-to-end tests | Done in `e2e/smoke.mjs`: Releases list and detail, release pause → resume → promote with the backend checked, the old `/rollout` link and Settings › Rollout, the old request links, and ask for approval → its step → withdraw. A second person is not available in the one-user e2e run, so "decide" is covered as the requester being refused; deciding as a second person stays in the unit tests. "Edit a policy, then release" is not covered yet |
 | 24 Feature flag | The flag exists, but it went on by default without the one-workspace trial |
 
 Built beyond this plan:
@@ -138,8 +138,11 @@ of it. Three things live only on `/rollout` and must move first:
 28. Then, under v2 only: remove the Publish & rollout tab and redirect
     `/rollout` to `/releases` (`/rollout?…` deep links to the matching
     release). With v2 off, `/rollout` stays as it is.
-29. Tests: carry `Rollout.*` parity tests over to Releases; e2e opens the
-    window editor and the agent-update action from Releases.
+29. Tests: `Releases.parity.test.tsx` carries the Rollout page's abilities over
+    (promote with a reason, Resume first when paused, read-only readers,
+    Promote anyway only after a failed gate, Stop with a reason, no actions
+    without rollout.manage). Done. The e2e covers the redirect and Settings ›
+    Rollout; the window editor and agent-update dialog are not driven in e2e.
 
 Status: 25 (window and freeze dialog, Emergency stop, in the Releases
 header), 26 ("New agent update" opens the agent version card in a dialog),
