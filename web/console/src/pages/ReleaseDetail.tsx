@@ -1,11 +1,16 @@
+import { useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { api } from "../lib/api";
 import {
+  ACTION_LABEL,
   fleetRelease,
+  releaseAction,
   releaseHistory,
   STATUS_LABEL,
   TYPE_LABEL,
   type FleetRelease,
+  type ReleaseAction,
+  type ReleaseStatus,
 } from "../lib/fleetReleases";
 import { absoluteTime, relativeTime } from "../lib/format";
 import { useAsync } from "../lib/useAsync";
@@ -13,6 +18,10 @@ import { PageHeader } from "../components/PageHeader";
 import { BlockSkeleton } from "../components/BlockSkeleton";
 import { ErrorState } from "../components/ErrorState";
 import { PublishedVersions } from "./PolicyPublish";
+import { StatusChip, statusToneOf } from "@/components/ui/status-chip";
+import { Button } from "@/components/ui/button";
+import { ConfirmReason } from "../components/ui";
+import { cn } from "../lib/utils";
 
 const ENGINE_PAGE = {
   policy: "/rollout",
@@ -20,97 +29,115 @@ const ENGINE_PAGE = {
   patch: "/patches",
 };
 
-type ChartPoint = NonNullable<FleetRelease["chart_data"]>[number];
+/** The words on a release's action buttons here: the mockup's detail panel
+ *  asks for a reason before resuming, so its button says so. */
+const DETAIL_ACTION_LABEL: Record<ReleaseAction, string> = {
+  ...ACTION_LABEL,
+  resume: "Resume with a reason",
+};
 
-function RingProgressChart({ data }: { data: ChartPoint[] }) {
-  const max = Math.max(1, ...data.map((d) => d.devices));
-  const w = 520;
-  const h = 136;
-  const plotBottom = 108;
-  const plotHeight = 84;
-  const step = w / Math.max(1, data.length);
-  const barW = Math.min(36, step * 0.45);
+const HEALTH_TONE: Record<ReleaseStatus, string> = {
+  rolling: "good",
+  held: "warning",
+  paused: "warning",
+  complete: "good",
+  stopped: "neutral",
+};
 
+/** Where ring i stands for this release: through it, the one it is in, or
+ *  still to come. */
+function ringState(r: FleetRelease, i: number) {
+  if (r.status === "complete" || i < r.ring) return "passed" as const;
+  if (i === r.ring) {
+    if (r.status === "paused") return "paused" as const;
+    if (r.status === "held") return "held" as const;
+    if (r.status === "stopped") return "stopped" as const;
+    return "here" as const;
+  }
+  return "waiting" as const;
+}
+
+const RING_STATE_TEXT = {
+  passed: "Passed",
+  paused: "Paused here",
+  held: "Held here",
+  stopped: "Stopped here",
+  here: "In progress",
+  waiting: "Waiting",
+};
+
+/** One card per ring: how many of its devices are on this release, a bar,
+ *  and where the release stands there (the mockup's detail panel). */
+function RingCards({
+  r,
+  data,
+}: {
+  r: FleetRelease;
+  data: NonNullable<FleetRelease["chart_data"]>;
+}) {
   return (
-    <div className="mb-6 rounded-xl border border-border bg-card p-4">
-      <div className="mb-2 flex items-baseline justify-between gap-2">
-        <h2 className="m-0 text-[14px] font-semibold">Ring progress</h2>
-        <span className="text-xs text-muted-foreground">
-          Devices on this release / enrolled in ring
-        </span>
-      </div>
-      <svg
-        viewBox={`0 0 ${w} ${h}`}
-        className="h-[150px] w-full"
-        role="img"
-        aria-label="Ring progress chart"
-      >
-        <line
-          x1="12"
-          x2={w - 12}
-          y1={plotBottom}
-          y2={plotBottom}
-          stroke="currentColor"
-          strokeOpacity="0.18"
-        />
-        {data.map((d, i) => {
-          const cx = step * i + step / 2;
-          const x = cx - barW / 2;
-          const totalH = d.devices > 0 ? (d.devices / max) * plotHeight : 0;
-          const onH =
-            d.devices > 0 ? (d.devices_on_version / max) * plotHeight : 0;
-          return (
-            <g key={d.ring}>
-              {totalH > 0 ? (
-                <rect
-                  x={x}
-                  y={plotBottom - totalH}
-                  width={barW}
-                  height={totalH}
-                  rx="4"
-                  fill="currentColor"
-                  fillOpacity="0.1"
-                />
-              ) : null}
-              {onH > 0 ? (
-                <rect
-                  x={x}
-                  y={plotBottom - onH}
-                  width={barW}
-                  height={onH}
-                  rx="4"
-                  fill="var(--primary)"
-                />
-              ) : null}
-              <text
-                x={cx}
-                y={
-                  d.devices > 0
-                    ? Math.max(14, plotBottom - totalH - 6)
-                    : plotBottom - 8
-                }
-                fontSize="11"
-                textAnchor="middle"
-                fill="currentColor"
-                fillOpacity="0.7"
-              >
-                {d.devices > 0 ? `${d.devices_on_version}/${d.devices}` : "—"}
-              </text>
-              <text
-                x={cx}
-                y={plotBottom + 18}
-                fontSize="11"
-                textAnchor="middle"
-                fill="currentColor"
-                fillOpacity="0.7"
-              >
-                {d.ring_name}
-              </text>
-            </g>
-          );
-        })}
-      </svg>
-    </div>
+    <ol
+      aria-label="Rings"
+      className="mb-4 grid list-none gap-2.5 p-0"
+      style={{
+        gridTemplateColumns: `repeat(${Math.max(data.length, 1)}, minmax(0, 1fr))`,
+      }}
+    >
+      {data.map((d, i) => {
+        const st = ringState(r, i);
+        const pct =
+          d.devices > 0
+            ? Math.round((d.devices_on_version / d.devices) * 100)
+            : 0;
+        return (
+          <li
+            key={d.ring}
+            data-state={st}
+            className={cn(
+              "rounded-lg border bg-card p-3",
+              st === "paused" || st === "held"
+                ? "border-warning"
+                : st === "passed"
+                  ? "border-success/50"
+                  : "border-border",
+            )}
+          >
+            <div className="text-[13px] font-semibold">{d.ring_name}</div>
+            <div className="mt-1 text-[20px] font-semibold leading-none">
+              {d.devices_on_version}
+              <span className="ml-1 text-[12px] font-normal text-muted-foreground">
+                / {d.devices}
+              </span>
+            </div>
+            <div
+              className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted"
+              role="img"
+              aria-label={`${d.ring_name}: ${pct}% of devices on this release`}
+            >
+              <div
+                className={cn(
+                  "h-full rounded-full",
+                  st === "paused" || st === "held"
+                    ? "bg-warning"
+                    : "bg-success",
+                )}
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+            <div
+              className={cn(
+                "mt-2 text-[12px]",
+                st === "paused" || st === "held"
+                  ? "text-warning"
+                  : "text-muted-foreground",
+              )}
+            >
+              {RING_STATE_TEXT[st]}
+            </div>
+          </li>
+        );
+      })}
+    </ol>
   );
 }
 
@@ -122,6 +149,11 @@ export function ReleaseDetail({
   onUnauthenticated: () => void;
 }) {
   const { id = "" } = useParams();
+  const [pendingAction, setPendingAction] = useState<
+    ReleaseAction | undefined
+  >();
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | undefined>();
   const rel = useAsync<FleetRelease>(() => fleetRelease(id), [id], {
     onUnauthenticated,
   });
@@ -152,6 +184,21 @@ export function ReleaseDetail({
   if (rel.error || !rel.data)
     return <ErrorState what="this release" onRetry={rel.reload} />;
   const r = rel.data;
+  const act = async (reason: string) => {
+    if (!pendingAction) return;
+    setBusy(true);
+    setActionError(undefined);
+    try {
+      await releaseAction(r, pendingAction, reason);
+      setPendingAction(undefined);
+      rel.reload();
+      hist.reload();
+    } catch (e) {
+      setActionError(e instanceof Error ? e.message : "Could not do that");
+    } finally {
+      setBusy(false);
+    }
+  };
   const role = session.data?.role;
   const canRestore = role === "owner" || role === "admin";
   return (
@@ -166,8 +213,89 @@ export function ReleaseDetail({
           Open in {TYPE_LABEL[r.type].toLowerCase()} settings
         </Link>
       </p>
-      {r.reason ? <p className="mb-4 text-[13px]">{r.reason}</p> : null}
-      {r.chart_data?.length ? <RingProgressChart data={r.chart_data} /> : null}
+      <section
+        aria-label="Release"
+        className="mb-6 rounded-xl border border-border bg-card p-4"
+      >
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded bg-tone-info-bg px-1.5 py-0.5 text-[10.5px] font-semibold uppercase tracking-wide text-tone-info-fg">
+              {r.type === "agent" ? "Agent" : TYPE_LABEL[r.type]}
+            </span>
+            <span className="rounded border border-border px-1.5 py-0.5 text-[11.5px] text-muted-foreground">
+              {r.scope}
+            </span>
+            <StatusChip
+              variant="tint"
+              tone={statusToneOf(HEALTH_TONE[r.status])}
+            >
+              {STATUS_LABEL[r.status]}
+            </StatusChip>
+          </div>
+          {(r.actions ?? []).length > 0 ? (
+            <span className="inline-flex flex-wrap gap-1.5">
+              {(r.actions ?? []).map((a) => (
+                <Button
+                  key={a}
+                  type="button"
+                  size="sm"
+                  variant={
+                    a === "resume" || a === "promote" ? "default" : "outline"
+                  }
+                  onClick={() => setPendingAction(a)}
+                >
+                  {DETAIL_ACTION_LABEL[a]}
+                </Button>
+              ))}
+            </span>
+          ) : null}
+        </div>
+        {actionError ? (
+          <p role="alert" className="mb-3 text-[13px] text-destructive">
+            {actionError}
+          </p>
+        ) : null}
+        {pendingAction ? (
+          <div className="mb-3">
+            <ConfirmReason
+              title={`${ACTION_LABEL[pendingAction]} ${r.title}?`}
+              body="Say why. It is recorded on the release's own audit trail, and its own checks and approvals still apply."
+              confirmLabel={ACTION_LABEL[pendingAction]}
+              busy={busy}
+              onConfirm={(reason) => void act(reason)}
+              onCancel={() => setPendingAction(undefined)}
+            />
+          </div>
+        ) : null}
+        {r.reason ? (
+          <p
+            role="status"
+            className={cn(
+              "mb-3 rounded-md border px-3 py-2 text-[13px]",
+              r.status === "paused" || r.status === "held"
+                ? "border-warning/40 bg-tone-warning-bg/40"
+                : "border-border bg-muted/40",
+            )}
+          >
+            {r.reason}
+          </p>
+        ) : null}
+        {r.chart_data?.length ? <RingCards r={r} data={r.chart_data} /> : null}
+        <dl className="grid grid-cols-[88px_1fr] gap-x-3 gap-y-1 text-[13px]">
+          <dt className="text-muted-foreground">Preset</dt>
+          <dd className="m-0 capitalize">{r.preset}</dd>
+          <dt className="text-muted-foreground">Who</dt>
+          <dd className="m-0">
+            {r.approvals?.length
+              ? `Approved by ${r.approvals.map((a) => a.by).join(", ")} · `
+              : ""}
+            {r.started_by ? `released by ${r.started_by} · ` : ""}
+            <span title={absoluteTime(r.started_at)}>
+              {relativeTime(r.started_at)}
+            </span>
+          </dd>
+        </dl>
+      </section>
       <h2 className="mb-2 text-[14px] font-semibold">Checks</h2>
       {r.checks?.length ? (
         <ul className="mb-6 text-[13px]" aria-label="Checks">

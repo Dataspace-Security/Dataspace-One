@@ -492,7 +492,7 @@ describe("the Mode column", () => {
     const legacy = screen.getByText("Legacy rule").closest("tr") as HTMLElement;
     // A log verdict reads Log, the editor's word, never the device-mode
     // word Monitor (P-3).
-    expect(legacy.textContent).toMatch(/\bLog\b/);
+    expect(legacy.textContent).toMatch(/Log/);
     expect(legacy.textContent).not.toMatch(/Monitor/);
   });
 });

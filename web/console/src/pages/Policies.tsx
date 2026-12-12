@@ -1086,12 +1086,14 @@ function PoliciesRolloutCard({
             <h2 className="m-0 flex items-center gap-2 text-[15px] font-semibold text-foreground">
               <Rocket size={16} aria-hidden="true" className="text-link" />
               <Link
-                to="/rollout"
+                to={v2Enabled() ? "/releases" : "/rollout"}
                 className="text-foreground underline-offset-2 hover:text-link hover:underline"
                 title="Open the rollout page: rings, gates and history"
               >
                 {active
-                  ? `Rollout · bundle v${active.bundle_version}`
+                  ? v2Enabled()
+                    ? `Policy release · Policy v${active.bundle_version}`
+                    : `Rollout · bundle v${active.bundle_version}`
                   : version
                     ? `Bundle v${version} is live`
                     : "Rollout"}
@@ -1343,8 +1345,8 @@ function PoliciesRolloutCard({
                 size={showPromote || showRollBack ? "sm" : "default"}
                 asChild
               >
-                <Link to="/rollout">
-                  Open rollout
+                <Link to={v2Enabled() ? "/releases" : "/rollout"}>
+                  {v2Enabled() ? "Open release" : "Open rollout"}
                   <ArrowRight aria-hidden="true" />
                 </Link>
               </Button>
@@ -2358,7 +2360,7 @@ export function Policies({
     1,
     ...[...summaryFor.values()].map((r) => r.matches),
   );
-  const columns = useMemo<LegacyColumnDef<Policy>[]>(
+  const allColumns = useMemo<LegacyColumnDef<Policy>[]>(
     () => [
       {
         id: "policy",
@@ -2746,6 +2748,30 @@ export function Policies({
       groups.data,
     ],
   );
+  // The mockup's column order: Policy, Channels, Data types, Goal, Applies
+  // to, State, Latest change, Matches 7 d, Last changed, On. Severity,
+  // Order and the old Status select sit after them, off by default under
+  // View (State replaces the Status column's select).
+  const columns = useMemo(() => {
+    if (!v2Enabled()) return allColumns;
+    const order = [
+      "policy",
+      "channels",
+      "types",
+      "mode",
+      "applies",
+      "state",
+      "latest_change",
+      "matches",
+      "changed",
+      "on",
+    ];
+    const rank = (c: LegacyColumnDef<Policy>) => {
+      const i = order.indexOf(c.id ?? "");
+      return i === -1 ? order.length : i;
+    };
+    return [...allColumns].sort((a, b) => rank(a) - rank(b));
+  }, [allColumns]);
 
   // A row click outside any control opens the editor (policies.md §4.4,
   // the mockup's tr.click); on a phone the card does the same. Nobody
@@ -2894,7 +2920,11 @@ export function Policies({
             What DSS ONE looks for, where it goes, and what happens.{" "}
             {deviceSentence ?? null}{" "}
             <Link to="/destinations">Destinations</Link> ·{" "}
-            <Link to="/rollout">Rollout</Link>
+            {v2Enabled() ? (
+              <Link to="/releases">Releases</Link>
+            ) : (
+              <Link to="/rollout">Rollout</Link>
+            )}
           </>
         }
         actions={

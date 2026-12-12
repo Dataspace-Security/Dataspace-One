@@ -55,9 +55,15 @@ describe("Release detail", () => {
       </MemoryRouter>,
     );
     await screen.findByText("Agent 1.2.0");
-    expect(
-      screen.getByRole("img", { name: "Ring progress chart" }).textContent,
-    ).toContain("4/10");
+    const rings = screen.getByLabelText("Rings");
+    expect(rings.textContent).toContain("Canary");
+    expect(rings.textContent).toContain("4/ 10");
+    expect(rings.querySelector('[data-state="paused"]')?.textContent).toContain(
+      "Paused here",
+    );
+    expect(rings.querySelector('[data-state="passed"]')?.textContent).toContain(
+      "Passed",
+    );
     expect(screen.getByLabelText("Checks").textContent).toContain(
       "Failed · Crash rate — 3 crashes",
     );

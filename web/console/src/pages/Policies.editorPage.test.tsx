@@ -261,7 +261,7 @@ function expectListGone() {
   expect(screen.queryByRole("heading", { name: "Policies" })).toBeNull();
   expect(screen.queryByText("Pending bar")).toBeNull();
   expect(screen.queryByText("Published versions list")).toBeNull();
-  expect(screen.queryByRole("link", { name: /Open rollout/ })).toBeNull();
+  expect(screen.queryByRole("link", { name: /Open release/ })).toBeNull();
 }
 
 describe("the editor page", () => {
@@ -420,12 +420,12 @@ describe("a table row", () => {
 });
 
 describe("the rollout card", () => {
-  it("promotes to the next ring at once, as /rollout does, and keeps Open rollout", async () => {
+  it("promotes to the next ring at once, as /rollout does, and keeps Open release", async () => {
     page();
     const promote = await screen.findByRole("button", {
       name: "Promote to broad",
     });
-    expect(screen.getByRole("link", { name: /Open rollout/ })).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Open release/ })).toBeTruthy();
     fireEvent.click(promote);
     // Confirmed first, with a reason, as on /rollout (FL-5).
     expect(api.promoteRollout).not.toHaveBeenCalled();
@@ -494,7 +494,7 @@ describe("the rollout card", () => {
 
   it("offers neither to a reader without the role, nor Promote without rollout.manage", async () => {
     page("/policies", "analyst");
-    await screen.findByRole("link", { name: /Open rollout/ });
+    await screen.findByRole("link", { name: /Open release/ });
     expect(screen.queryByRole("button", { name: /Promote to/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /Roll back/ })).toBeNull();
     cleanup();
