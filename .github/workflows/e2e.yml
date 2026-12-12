@@ -46,7 +46,10 @@ jobs:
           cache-dependency-path: web/console/package-lock.json
 
       - name: PostgreSQL client
-        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+        # A third-party source on the runner image (packages.microsoft.com) can
+        # answer 403 and fail the whole update; the Ubuntu index it still
+        # refreshed is all this needs.
+        run: sudo apt-get update || true; sudo apt-get install -y postgresql-client
 
       - name: Console dependencies
         working-directory: web/console
