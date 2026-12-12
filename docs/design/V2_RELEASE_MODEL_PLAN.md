@@ -162,9 +162,8 @@ This is mostly moving existing components; no server change is expected.
 2. Show agent and patch health checks too (27 is policy-only). Until the
    engines report per-ring health, show "Installed / failed / not back" from
    the data they already have, so all three types look the same.
-3. Fix the open review findings on "Release a patch": the Servers preset's
-   settings stick after switching presets, and the Servers preset disables
-   Release without saying a maintenance window is needed.
+3. Done (`617168f2`): the Servers preset on "Release a patch" now undoes
+   its settings when you switch away and says a maintenance window is needed.
 4. Do 29 (tests) and the missing end-to-end flows in item 23 before turning
    `FULL_CHECKS` back on, so the slow suite covers the new screens.
 5. Keep the mockup as the reference: change the mock first, then the code.
@@ -173,7 +172,65 @@ The mockup (`mockups/simple-policy-rollout.html`, Releases) shows 25–28: the
 header says it replaces the Publish & rollout tab, and no Rollout screen is
 left apart from Settings › Rollout (rings, presets, windows, approvals).
 
-## Testing and rollout
+## Phase 8: Simple for the user, nothing lost (proposed)
+
+Phase 7 removed the Publish & rollout page under v2, but some of what it
+could do has no home yet. Simple must mean fewer places and fewer choices,
+not fewer abilities. First close the gaps, then simplify.
+
+### What the old page did, and where it is now
+
+| Old Publish & rollout ability | Under v2 today | Gap? |
+|---|---|---|
+| Promote, pause, resume, roll back | Releases row and release detail | No |
+| Promote through every ring at once (`promote_all`) | Not offered | **Yes** |
+| Promote past a held gate with a reason (force) | Not offered | **Yes** |
+| Stop one rollout (halt a scope) | Only the fleet-wide Emergency stop | **Yes** |
+| Which devices in a ring have not reported or applied yet | Counts only, no list | **Yes** |
+| Soak time left before the next ring | "Done" / "Still soaking", no time | Small |
+| Whether enforcement is active or stopped on the fleet | Emergency stop notices only | Check |
+| Health checklist and impact against earlier versions | Release detail (policy only) | Agent and patch |
+| Ring gates, window and freezes, release channel | Settings › Rollout | No |
+| Window and freezes | Also editable from the Releases header dialog | Two places |
+| Start an agent update | "New agent update" on Releases | No |
+| Rollout history and published versions | Release detail History | No |
+
+### Close the gaps (no new pages)
+
+30. Release detail, under "Next": add **Promote to all rings** and, when a
+    gate holds the release, **Promote anyway** (asks for a reason, same
+    rules as today).
+31. Release detail: **Stop this release** next to Pause, for one release
+    only. Emergency stop stays for the whole fleet.
+32. Ring cards on release detail: click a ring to see **which devices are
+    not on this release yet** (offline, failed, waiting), reusing today's
+    ring device list.
+33. Health checks: show **soak time left** ("12 min left") and the same
+    checks for agent and patch releases from data they already have
+    (installed, failed, not back after update).
+
+### Then simplify
+
+34. **One place to change how things move.** The window button on Releases
+    shows the state ("Window open · no freeze") and links to Settings ›
+    Rollout; it no longer opens its own editor.
+35. **One way to start a release.** Replace "New agent update" with a
+    **New release** menu: Policy change (opens Policies), Patch (opens
+    Release a patch), Agent update. Same three flows, one entry point.
+36. **Fewer filters.** Keep Show (Needs you / Moving / Done) and Type. Drop
+    "View as": it repeats Type (Security = Policy, IT = Patch and Agent).
+    Default Type from the person's role instead, and remember their choice.
+37. **One clear next step per row.** Each Releases row shows a single
+    button for the next step (Promote, Resume, Review); the rest (Pause,
+    Roll back, Stop, Promote to all rings) sit in a "More" menu.
+38. **Release detail top to bottom:** what is happening and what to do
+    first, then rings, then health and impact, then what changed and
+    history. Nothing removed, only ordered by how often people need it.
+
+Each of 30–33 restores something the old page could do, so it ships first.
+34–38 only move or merge controls; none removes an ability.
+
+
 
 22. Update the parity tests (`Policies.parity`, `Incidents.parity`,
     `Events.parity`, `Rollout.*`, `ApprovalInbox`) so nothing that exists
