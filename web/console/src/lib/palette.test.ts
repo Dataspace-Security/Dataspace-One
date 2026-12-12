@@ -97,9 +97,9 @@ describe("pages", () => {
     const owner = pagesFor("owner").map((p) => p.to);
     expect(owner.slice(0, 5)).toEqual([
       "/",
+      "/activity",
       "/incidents",
       "/events",
-      "/activity",
       "/approval-inbox",
     ]);
     expect(owner).toContain("/settings/sign-in");
