@@ -245,6 +245,108 @@ Each of 30–33 restores something the old page could do, so it ships first.
 24. Put the new screens behind a feature flag, try them in one workspace
     first, then make them the default.
 
+## Phase 9: Creating a policy, made simple (proposed)
+
+### What it is like today
+
+`/policies/new` is five steps (What data, Where it goes, What happens, Who it
+applies to, Review) with about 40 controls, and almost all are open at once.
+Only three sections fold away. A first-time author sees detector match mode,
+operation presets, whose account, destination mode, hostnames, USB vendor and
+product ids, device serials, device ids, device OS, applications, excluded
+people, business hours, network, sites, countries, compliance, file owner,
+evidence capture, severity, bundle and schedule before saving anything. The
+mockup already folds most of these behind "More…"; the live editor does not.
+"New policy" and "Templates" are two separate buttons on Policies.
+
+Most policies need four answers: what data, where it goes, what should
+happen, and who it applies to. Everything else is a refinement.
+
+### The simple path (nothing removed)
+
+39. **One "New policy" button** opens a chooser: *Start from a template*
+    (recommended first, with the packs) or *Start blank*. Templates stop
+    being a separate button.
+40. **One page, one sentence.** "When **[data]** goes to **[where]**,
+    **[Log / Warn / Ask for a reason / Block]** for **[Everyone ▾]**." Each
+    blank is a chip picker. The name fills itself ("Aadhaar to AI tools")
+    and can be changed. Save sits on the page; no Review step.
+41. **Live preview beside it:** "Last 7 days this would have matched 37
+    times on 11 people", plus any overlap warning with another policy.
+42. **Sensible defaults, shown in the summary, changeable:**
+    - match mode All; every operation; any destination; any account
+    - severity from the goal (Block → High, Ask for a reason → Medium,
+      Warn and Log → Low)
+    - evaluation order set automatically
+    - the employee message written from the data and channel, in the
+      workspace language; Ask for a reason gets the usual reasons
+    - evidence capture off; no schedule
+    - it starts in Monitoring and ships in the next release (as today)
+43. **"More options", folded, under each part of the sentence**, holding
+    every control that exists today, grouped by the same four questions:
+    - Data: minimum matches and confidence, labels, exact match,
+      fingerprints, download source, real file type
+    - Where: operations, whose account, destination lists, hostnames,
+      USB ids, serials
+    - What happens: all verdicts, employee message and languages, link,
+      notify, incident, redact, evidence
+    - Who: users, device ids, OS, applications, exclusions, business
+      hours, network, sites, countries, compliance, file owner, schedule
+    A folded group shows a count when something in it is set ("2 set").
+44. **Editing an existing policy** opens the same page with every group
+    that holds a non-default value already open, so nothing is hidden from
+    someone changing it.
+45. **Drop "Bundle" from the editor.** Under v2 the release decides what
+    ships; the editor only says "Saving adds a pending change".
+46. **Advanced view** stays one click away ("Show the rule"), for people
+    who want the generated rule or the step-by-step editor.
+
+### Starting blank, from the user's side
+
+Walking the blank path as a first-time admin showed eight problems: an
+action was already chosen for them; data was a flat list of detector names
+with no search and no "any data"; destinations used system words ("AI
+prompt", "Browser upload", "Code push"); nothing showed what the employee
+would see; Save worked with nothing picked; after saving they were dropped
+on Policies with no next step; the impact number showed before anything was
+chosen; and "Everyone except…" was missing. The mockup now answers each:
+
+47. **Say it in your own words.** A box at the top ("Stop Aadhaar going to
+    ChatGPT") fills the blanks, with four examples to click. The blanks are
+    always shown, so the author checks what was understood.
+48. **The sentence is the form.** "When **which data?** goes to **where?**,
+    **what should happen?** for **everyone**." Each blank links to its
+    question below. Nothing is preselected on a blank policy.
+49. **Data grouped as people think of it:** ID numbers, Money, Secrets and
+    code, Company files, plus search, plus **Any data** for controlling a
+    destination outright (for example every USB copy).
+50. **Destinations in everyday words:** AI tools (ChatGPT, Gemini, Copilot,
+    Claude), Personal email, USB drives, Websites and uploads, Cloud
+    storage, Messaging apps, Code sites, Printers, Copy and paste,
+    Bluetooth and shares. Each maps to the rule's channels; the raw channel
+    list stays under More options.
+51. **Actions in plain words with a preview:** Just record it, Warn them,
+    Ask for a reason, Block it, each with one line on what the person
+    experiences, and a preview of the actual pop-up the person will see.
+52. **Who:** Everyone, Everyone except…, Only some groups.
+53. **Save only when it makes sense.** Save is off until data, destination
+    and action are chosen, and the page says what is missing. The impact
+    card waits for data and destination, then reads "37 times in the last
+    7 days, by 12 people. Nobody would have been stopped."
+54. **A clear next step after saving:** "Saved, pending, in Monitoring.
+    Nobody is blocked or warned yet." with **Release it now**, **Create
+    another** and **Back to policies**.
+
+### How we know it is simpler
+
+- From a template: 3 clicks to a saved policy (New policy → template →
+  Save).
+- Blank: 4 choices plus Save for a working policy.
+- Every control in today's editor is still reachable, and the editor
+  parity tests still pass.
+- Test with two people who have not used the console: they create "Block
+  Aadhaar to AI tools" without help.
+
 ## Suggested order
 
 Items 1 and 4 first (low risk, a quick visible win). Then Phase 4. Then

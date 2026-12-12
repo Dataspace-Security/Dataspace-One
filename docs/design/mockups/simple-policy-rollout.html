@@ -427,7 +427,7 @@
       <div><h1>Policies</h1><p class="sub">What DSS ONE looks for, where it goes, and what happens. 28 devices observe only, the rest enforce. <a href="#">Destinations</a> · <a href="#" data-go="releases">Releases</a></p></div>
       <div class="row"><div class="menu-wrap"><button class="btn ghost" data-menu="pol-menu">⋯</button>
         <div class="menu hidden" id="pol-menu" style="right:0"><button id="m-export">Export policies</button><button id="m-import">Import…</button><button id="m-channels">Channels view</button><button id="m-preview">Preview effect</button><button data-go="releases">Published versions <span class="chgtag">CHANGED</span></button><button data-go="ctx">Policy context settings</button></div></div>
-        <button class="btn ghost" data-go="templates">Templates</button><button class="btn primary" data-go="editor">+ New policy</button></div>
+        <button class="btn primary" id="new-pol">+ New policy <span class="chgtag">CHANGED</span></button></div>
     </div>
     <div class="band" id="pol-band"></div>
     <div class="banner warn" id="pol-banner"></div>
@@ -480,15 +480,15 @@
   <!-- ================= EDITOR ================= -->
   <section id="v-editor" class="hidden">
     <a href="#" data-go="policies" class="faint">← Policies</a>
-    <div class="head" style="margin-top:4px"><div><div class="faint">New policy</div><h1 id="ed-title">Aadhaar going to AI tools</h1>
-      <div class="row wrap" style="margin-top:4px"><span class="chip c-neu">Not saved yet</span><span class="chip c-info">Starts in Monitoring</span><span class="faint">Each save makes a new version; devices get it when it is released.</span></div></div>
+    <div class="head" style="margin-top:4px"><div><div class="faint">New policy · <a href="#" id="ed-mode">Step-by-step editor</a></div><h1 id="ed-title">Aadhaar going to AI tools</h1>
+      <div class="row wrap" style="margin-top:4px"><span class="chip c-neu" id="ed-saved">Not saved yet</span><span class="chip c-info">Starts in Monitoring</span><span class="faint">Each save makes a new version; devices get it when it is released.</span></div></div>
       <button class="btn ghost">Discard draft</button></div>
-    <div class="stepper" id="ed-steps"></div>
+    <div class="stepper" id="ed-steps"></div><div id="ed-simple-note" class="faint" style="margin:-4px 0 10px">One page: answer the sentence, save. Every other option is under <b>More options</b>. <span class="newtag">NEW</span></div>
     <div class="grid2">
       <div class="card" id="ed-body"></div>
       <div style="display:grid;gap:12px;position:sticky;top:70px">
         <div class="card"><h3>Policy summary</h3><div class="kv" style="grid-template-columns:90px 1fr;font-size:13px" id="ed-sum"></div><div class="sentence" id="sentence" style="margin-top:10px"></div></div>
-        <div class="card"><div class="row between"><h3 style="margin:0">Simulate on last 7 days</h3><button class="btn sm" id="ed-run">Re-run</button></div><div style="font-size:28px;font-weight:650" id="imp-n">37</div><div class="muted" id="imp-t"></div>
+        <div class="card"><div class="row between"><h3 style="margin:0">How often this happens today</h3><button class="btn sm" id="ed-run">Re-run</button></div><div style="font-size:28px;font-weight:650" id="imp-n">37</div><div class="muted" id="imp-t"></div>
           <div class="faint" style="margin-top:6px">Devices with the most matches: ENG-LT-0230 (9), FIN-LT-0412 (6) · People affected: 11</div></div>
         <details class="card" style="padding:12px"><summary>Generated rule (advanced)</summary><pre class="code" id="ed-json"></pre></details>
       </div>
@@ -1024,7 +1024,7 @@ document.getElementById("v-policy").addEventListener("click", (e) => { const t =
 const dataOpts = ["Aadhaar", "PAN", "Payment card", "Bank account + IFSC", "Passport", "Private key", "Cloud key", "Source code", "Customer master file", "Label: Restricted"];
 const CHANNELS = ["USB", "Print", "Clipboard", "Browser upload", "Email", "Cloud sync", "Network share", "Archive", "Screenshot", "AI prompt", "AI response", "File integrity", "File write", "Code push", "Bluetooth", "Messaging", "RDP", "File transfer"];
 const outOpts = [["Log", "Keep a record, show nothing"], ["Warn", "Show a note, let them go on"], ["Justify", "Ask for a reason first"], ["Block", "Stop it and say why"]];
-const ed = { step: 0, data: new Set(["Aadhaar"]), where: new Set(["AI prompt"]), out: "Block", any: false };
+const ed = { step: 0, data: new Set(["Aadhaar"]), where: new Set(["AI prompt"]), out: "Block", any: false, anyData: false, saved: "", mode: "simple", who: "Everyone", name: "", open: new Set() };
 const VERB = { Log: "log it", Warn: "warn the person", Justify: "ask the person for a reason", Block: "block it and say why" };
 const ESTEPS = ["What data", "Where it goes", "What happens", "Who it applies to", "Review & save"];
 const chips = (arr, set, key) => arr.map((d) => `<button class="pick ${set && set.has(d) ? "on" : ""}" ${key ? `data-${key}="${d}"` : ""}>${d}</button>`).join("");
@@ -1057,29 +1057,134 @@ function stepBody() {
     ${field("Release <span class=\"chgtag\">CHANGED</span>", '<p class="muted" style="margin:0">Saving adds a pending change. It reaches devices when you release it (was "Enabled — included in the next published bundle").</p>')}
     <div class="banner warn" style="margin-top:10px">${icon("alert")}<div><b>This rule may not do what you expect:</b> "Secrets to AI tools and code" already blocks AI prompts for every device; this rule only adds Aadhaar.</div></div>`;
 }
+const OUT_WORD = { Log: "Just record it", Warn: "Warn them", Justify: "Ask for a reason", Block: "Block it" };
+const OUT_HINT = { Log: "Nothing is shown to the person", Warn: "A note, then they can carry on", Justify: "They type why before it goes", Block: "It stops, and they are told why" };
+const SEV = { Block: "High", Justify: "Medium", Warn: "Low", Log: "Low" };
+// Data, grouped the way people think about it. Detector names stay in the rule.
+const DATA_GROUPS = [["ID numbers", ["Aadhaar", "PAN", "Passport"]], ["Money", ["Payment card", "Bank account + IFSC"]], ["Secrets and code", ["Private key", "Cloud key", "Source code"]], ["Company files", ["Customer master file", "Label: Restricted"]]];
+// Destinations in everyday words; each maps to the channels the rule uses.
+const DEST = [["AI tools", "ChatGPT, Gemini, Copilot, Claude", ["AI prompt"]], ["Personal email", "Gmail, Outlook.com, Yahoo", ["Email"]], ["USB drives", "pen drives, external disks", ["USB"]], ["Websites and uploads", "any site in a browser", ["Browser upload"]], ["Cloud storage", "Drive, Dropbox, OneDrive sync", ["Cloud sync"]], ["Messaging apps", "WhatsApp, Slack, Teams", ["Messaging"]], ["Code sites", "GitHub, GitLab", ["Code push"]], ["Printers", "", ["Print"]], ["Copy and paste", "between apps", ["Clipboard"]], ["Bluetooth and shares", "Bluetooth, network shares, file transfer", ["Bluetooth", "Network share", "File transfer"]]];
+const destOn = (d) => d[2].every((c) => ed.where.has(c));
+const destNames = () => DEST.filter(destOn).map((d) => d[0]);
+const lc = (x) => (/^[A-Z]{2}/.test(x) ? x : x.charAt(0).toLowerCase() + x.slice(1));
+const dataWords = () => (ed.anyData ? ["any data"] : [...ed.data]);
+function autoName() { const d = dataWords(), w = destNames(); const n = d.length && w.length ? `${d.slice(0, 2).join(" and ")}${d.length > 2 ? " and more" : ""} to ${w.slice(0, 2).map(lc).join(" and ")}${w.length > 2 ? " and more" : ""}` : "New policy"; return n.charAt(0).toUpperCase() + n.slice(1); }
+function missing() { const m = []; if (!ed.anyData && !ed.data.size) m.push("what data"); if (!ed.where.size) m.push("where it goes"); if (!ed.out) m.push("what should happen"); return m; }
+// "Describe it": plain words fill the blanks. Keyword matching in the mock.
+const KW = [[/aadhaar/i, "d", "Aadhaar"], [/\bpan\b/i, "d", "PAN"], [/passport/i, "d", "Passport"], [/card/i, "d", "Payment card"], [/bank|ifsc|statement/i, "d", "Bank account + IFSC"], [/key|secret|password/i, "d", "Private key"], [/source|code\b/i, "d", "Source code"], [/customer/i, "d", "Customer master file"], [/anything|any data|all files|any file/i, "any", ""],
+  [/chatgpt|gemini|copilot|claude|\bai\b/i, "w", "AI tools"], [/gmail|personal mail|personal email|e-?mail/i, "w", "Personal email"], [/usb|pen ?drive|external/i, "w", "USB drives"], [/upload|website/i, "w", "Websites and uploads"], [/dropbox|drive|cloud/i, "w", "Cloud storage"], [/whatsapp|slack|teams|messag/i, "w", "Messaging apps"], [/github|gitlab/i, "w", "Code sites"], [/print/i, "w", "Printers"], [/copy|paste|clipboard/i, "w", "Copy and paste"],
+  [/block|stop|prevent/i, "o", "Block"], [/warn|remind/i, "o", "Warn"], [/reason|justif/i, "o", "Justify"], [/log|record|monitor|track|watch/i, "o", "Log"]];
+function describe(text) {
+  let hit = 0;
+  KW.forEach(([re, k, v]) => { if (!re.test(text)) return; hit++; if (k === "d") ed.data.add(v); if (k === "any") ed.anyData = true; if (k === "w") DEST.find((d) => d[0] === v)[2].forEach((c) => ed.where.add(c)); if (k === "o") ed.out = ed.out && ed.out !== v && k === "o" && /block|stop|prevent/i.test(text) ? "Block" : v; });
+  return hit;
+}
+function moreBox(key, title, setN, inner) {
+  return `<details data-more="${key}" ${ed.open.has(key) ? "open" : ""} style="margin:8px 0 0"><summary class="faint">More options · ${title}${setN ? ` <span class="chip c-info">${setN} set</span>` : ""}</summary><div style="margin-top:8px">${inner}</div></details>`;
+}
+function empPreview() {
+  if (!ed.out) return "";
+  if (ed.out === "Log") return `<div class="faint" style="margin-top:8px">The person sees nothing. You see it in Events.</div>`;
+  const what = dataWords()[0] || "sensitive data", where = destNames()[0] || "this destination";
+  const msg = { Warn: `This looks like ${what}. Check it should go to ${lc(where)} before you continue.`, Justify: `This looks like ${what}. Tell us why it needs to go to ${lc(where)}.`, Block: `This looks like ${what}. It can't go to ${lc(where)}, so it was stopped.` }[ed.out];
+  const btns = { Warn: '<button class="btn sm">Cancel</button><button class="btn sm primary">Continue</button>', Justify: '<select class="txt" style="width:auto"><option>Pick a reason…</option><option>Sending to the customer</option><option>Approved by my manager</option></select><button class="btn sm primary">Send</button>', Block: '<button class="btn sm">OK</button><a href="#" class="faint">Ask for an exception</a>' }[ed.out];
+  return `<div style="margin-top:10px"><div class="faint" style="margin-bottom:4px">What the person will see (once it moves past Monitoring) <span class="newtag">NEW</span></div>
+    <div style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:var(--head);max-width:460px"><b>DSS ONE</b><div style="margin:4px 0 8px">${msg}</div><div class="row">${btns}</div></div></div>`;
+}
+function simpleBody() {
+  const blank = (txt, q) => `<a href="#" data-jump="${q}" style="border-bottom:2px dashed var(--primary);color:inherit;text-decoration:none"><b>${txt}</b></a>`;
+  const d = dataWords(), w = destNames(), miss = missing();
+  const row = (n, q, sub, body, more) => `<div id="q-${n}" style="padding:14px 0;border-top:1px solid var(--border)"><div class="qn">${n} · ${q}</div>${sub ? `<div class="faint" style="margin:-2px 0 6px">${sub}</div>` : ""}${body}${more}</div>`;
+  const whoTxt = ed.who === "Everyone" ? "everyone" : ed.who === "Everyone except…" ? "everyone except some people" : "some groups";
+  return `<div class="card" style="background:var(--head);padding:12px;margin-bottom:12px"><label class="faint" for="describe">Say it in your own words <span class="newtag">NEW</span></label>
+      <div class="row" style="margin-top:4px"><input class="txt" id="describe" placeholder="e.g. Stop Aadhaar going to ChatGPT" style="flex:1"><button class="btn sm" id="fill">Fill it in</button></div>
+      <div class="row wrap" style="margin-top:6px">${["Stop Aadhaar going to ChatGPT", "Warn when customer files go to USB", "Ask why bank statements go to Gmail", "Block source code to personal GitHub"].map((x) => `<button class="pick" data-eg="${x}">${x}</button>`).join("")}</div></div>
+    <div class="sentence" style="font-size:17px;line-height:1.7">When ${blank(d.join(ed.any ? " or " : " and ") || "which data?", 1)} goes to ${blank(w.map(lc).join(", ") || "where?", 2)}, ${blank(ed.out ? OUT_WORD[ed.out].toLowerCase() : "what should happen?", 3)} for ${blank(whoTxt, 4)}.</div>
+    ${row(1, "WHAT DATA", "Pick one or more, or search.", `<input class="txt" placeholder="Search data types: Aadhaar, card, customer…" style="margin-bottom:6px">${DATA_GROUPS.map(([g, items]) => `<div style="margin-top:4px"><span class="faint" style="display:inline-block;width:120px">${g}</span>${chips(items, ed.anyData ? new Set() : ed.data, "d")}</div>`).join("")}
+      <div style="margin-top:6px"><span class="faint" style="display:inline-block;width:120px">Or</span><button class="pick ${ed.anyData ? "on" : ""}" data-anydata="1">Any data · control the destination itself</button></div>`,
+      moreBox("data", "match all or any, how many matches, confidence, labels, exact match, fingerprints, download source, real file type", ed.any ? 1 : 0,
+      `<div class="row"><span class="faint">If you picked several</span><div class="seg"><button class="${ed.any ? "" : "on"}" data-any="0">All must be found</button><button class="${ed.any ? "on" : ""}" data-any="1">Any one is enough</button></div></div>` + field("At least this many matches · confidence", '<div class="row"><input class="txt" style="width:70px" value="1"><input class="txt" style="width:70px" value="0.8"></div>') + field("Classification label", '<select class="txt"><option>Any</option><option>RESTRICTED</option></select>') + field("Exact match / fingerprint", '<select class="txt"><option>None</option><option>Dataset: CRM customers</option></select>')))}
+    ${row(2, "WHERE IT GOES", "Where should it not end up?", `<div class="row wrap">${DEST.map((x) => `<button class="pick ${destOn(x) ? "on" : ""}" data-dest="${x[0]}" title="${x[1]}" style="flex-direction:column;align-items:flex-start;text-align:left"><b style="font-weight:600">${x[0]}</b>${x[1] ? `<small class="faint">${x[1]}</small>` : ""}</button>`).join("")}</div>`,
+      moreBox("where", "personal or company account, only some sites, USB ids, serials, read or write, the raw channel list", 0,
+      field("Whose account", '<div class="seg"><button class="on">Either</button><button>Personal only</button><button>Company only</button></div>') + field("Only these sites, or all except these", '<div class="row"><div class="seg"><button class="on">All</button><button>Only these</button><button>All except these</button></div><input class="txt" placeholder="chatgpt.com, gmail.com" style="flex:1"></div>') + field("USB ids · serials", '<input class="txt" placeholder="0781:5581">') + field("Operations", '<div class="seg"><button class="on">All</button><button>Reads only</button><button>Writes only</button></div>') + field("Channels in the rule", chips(CHANNELS, ed.where, "w"))))}
+    ${row(3, "WHAT SHOULD HAPPEN", "Every new policy starts in Monitoring: for now it only records. You move it to this when you are happy.", `<div class="outcomes">${outOpts.map(([o]) => `<button class="oc ${ed.out === o ? "on" : ""}" data-o="${o}"><b>${OUT_WORD[o]}</b><small>${OUT_HINT[o]}</small></button>`).join("")}</div>${empPreview()}`,
+      moreBox("then", "edit the message, languages, policy link, reasons, notify, incident, redact, evidence, severity, other verdicts", 0,
+      field("Message", `<input class="txt" placeholder="Written for you; edit if you like">`) + field("Language", '<select class="txt"><option>Workspace default (English)</option><option>Hindi</option><option>Marathi</option></select>') + '<label class="faint" style="display:block"><input type="checkbox" checked> Tell the person\'s manager in the weekly summary</label><label class="faint" style="display:block"><input type="checkbox" checked> Open an incident</label><label class="faint" style="display:block"><input type="checkbox"> Keep a copy as evidence</label>' + field("Severity", `<div class="seg"><button>Low</button><button>Medium</button><button class="on">${ed.out ? SEV[ed.out] : "High"} (auto)</button><button>Critical</button></div>`) + field("Other verdicts", chips(["Approve", "Quarantine", "Encrypt", "Redact"]))))}
+    ${row(4, "WHO IT APPLIES TO", "", `<div class="seg">${["Everyone", "Everyone except…", "Only some groups"].map((x) => `<button class="${ed.who === x ? "on" : ""}" data-who="${x}">${x}</button>`).join("")}</div>${ed.who !== "Everyone" ? `<input class="txt" style="margin-top:8px" placeholder="${ed.who === "Only some groups" ? "Finance, Operations" : "Security team, Leadership"}">` : ""}`,
+      moreBox("who", "devices, OS, apps, office hours, network, countries, compliance, schedule", 0,
+      field("Device groups", '<input class="txt" placeholder="Orion lab">') + field("Device OS", chips(["Windows", "macOS", "Linux"])) + field("Apps", '<input class="txt" placeholder="chrome.exe">') + field("Office hours", '<div class="seg"><button class="on">Any time</button><button>Inside</button><button>Outside</button></div>') + field("Network", '<div class="seg"><button class="on">Anywhere</button><button>Office network</button><button>Away from office</button></div>') + field("Starts and ends", '<div class="row"><input class="txt" placeholder="Starts"><input class="txt" placeholder="Ends"></div>')))}
+    <div style="padding:14px 0;border-top:1px solid var(--border)">${field("Name · filled in for you", `<input class="txt" id="pname" style="width:360px" value="${ed.name || autoName()}">`)}
+      ${miss.length ? `<p class="faint" style="margin:6px 0 0">To save, pick ${miss.join(", ").replace(/, ([^,]*)$/, " and $1")}.</p>` : `<p class="faint" style="margin:6px 0 0">Ready. Saving adds it to your pending changes; nothing reaches devices until you release.</p>`}</div>`;
+}
+function savedBody(name) {
+  return `<div style="text-align:center;padding:30px 10px">${icon("ok", "width:34px;height:34px;color:var(--ok-fg)")}<h2 style="margin:8px 0 4px">${name} is saved</h2>
+    <p class="muted" style="max-width:520px;margin:0 auto">It is a pending change, in Monitoring. Release it and it starts recording on the Pilot ring (20 devices), then widens ring by ring. Nobody is blocked or warned yet.</p>
+    <div class="row" style="justify-content:center;margin-top:14px"><button class="btn primary" id="saved-release">Release it now</button><button class="btn" id="saved-another">Create another</button><button class="btn ghost" data-go="policies">Back to policies</button></div></div>`;
+}
 function renderEditor() {
+  const simple = ed.mode === "simple";
+  document.getElementById("ed-steps").classList.toggle("hidden", simple);
+  document.getElementById("ed-simple-note").classList.toggle("hidden", !simple);
+  document.getElementById("ed-mode").textContent = simple ? "Step-by-step editor" : "Back to the one-page editor";
+  ["ed-stepn", "ed-back", "ed-next"].forEach((id) => document.getElementById(id).classList.toggle("hidden", simple));
+  document.getElementById("ed-title").textContent = ed.name || autoName();
   document.getElementById("ed-steps").innerHTML = ESTEPS.map((s, i) => `<button class="${i === ed.step ? "on" : ""} ${i < ed.step ? "done" : ""}" data-es="${i}"><span>${i < ed.step ? "✓" : i + 1}</span>${s}<small>${["" + ed.data.size + " detectors", [...ed.where].slice(0, 2).join(", ") || "Any channel", "Goal " + ed.out, "Everyone", "Not saved"][i]}</small></button>`).join("");
-  document.getElementById("ed-body").innerHTML = stepBody();
+  document.getElementById("ed-body").innerHTML = ed.saved ? savedBody(ed.saved) : simple ? simpleBody() : stepBody();
+  document.querySelector("#v-editor .edfoot").classList.toggle("hidden", !!ed.saved);
+  document.getElementById("ed-saved").textContent = ed.saved ? "Saved · pending release" : "Not saved yet";
+  document.getElementById("ed-saved").className = "chip " + (ed.saved ? "c-ok" : "c-neu");
+  const miss = missing();
+  document.getElementById("save-mon").disabled = simple && miss.length > 0;
+  document.getElementById("save-mon").title = miss.length ? "Pick " + miss.join(", ") + " first" : "";
+  document.getElementById("save-mon").textContent = simple ? "Save · starts in Monitoring" : "Create policy in Monitoring";
   const where = [...ed.where].join(", ") || "any destination";
-  document.getElementById("sentence").innerHTML = sentence({ rule: [[...ed.data].join(ed.any ? " or " : " and ") || "any data", where, VERB[ed.out]] });
-  document.getElementById("ed-sum").innerHTML = `<div>What data</div><div>${[...ed.data].join(", ") || "—"}</div><div>Where</div><div>${where}</div><div>What happens</div><div>Goal ${ed.out}, starts Monitoring</div><div>Who</div><div>Everyone</div><div>Release</div><div>Workspace</div>`;
+  document.getElementById("sentence").innerHTML = sentence({ rule: [dataWords().join(ed.any ? " or " : " and ") || "…", destNames().map(lc).join(", ") || "…", ed.out ? VERB[ed.out] : "…"] });
+  document.getElementById("ed-sum").innerHTML = `<div>What data</div><div>${dataWords().join(", ") || "—"}</div><div>Where</div><div>${destNames().join(", ") || "—"}</div><div>What happens</div><div>${ed.out ? OUT_WORD[ed.out] + " (goal), starts in Monitoring" : "—"}</div><div>Who</div><div>${ed.who}</div><div>Severity</div><div>${ed.out ? SEV[ed.out] + " (from the goal)" : "—"}</div><div>Release</div><div>Next workspace release</div>`;
   const n = ed.data.size * 9 + ed.where.size * 14 + 14;
-  document.getElementById("imp-n").textContent = n;
-  document.getElementById("imp-t").textContent = `matches on ${Math.round(n / 3)} devices`;
+  const ready = (ed.anyData || ed.data.size) && ed.where.size;
+  document.getElementById("imp-n").textContent = ready ? n : "—";
+  document.getElementById("imp-t").textContent = ready ? `times in the last 7 days, by ${Math.round(n / 3)} people. Nobody would have been stopped: it starts in Monitoring.` : "Pick what data and where it goes to see how often this happens today.";
   document.getElementById("ed-json").textContent = JSON.stringify({ name: document.getElementById("ed-title").textContent, match: { [ed.any ? "any" : "all"]: [...ed.data] }, channels: [...ed.where], verdict: ed.out.toLowerCase(), stage: "simulate" }, null, 2);
   document.getElementById("ed-stepn").textContent = `Step ${ed.step + 1} of 5`;
   document.getElementById("ed-back").disabled = ed.step === 0;
-  document.getElementById("ed-next").classList.toggle("hidden", ed.step === 4);
+  if (!simple) document.getElementById("ed-next").classList.toggle("hidden", ed.step === 4);
   document.getElementById("ed-next").textContent = ed.step < 4 ? `Next: ${ESTEPS[ed.step + 1]}` : "";
 }
 document.getElementById("v-editor").addEventListener("click", (e) => {
+  if (e.target.id === "ed-mode") { e.preventDefault(); ed.mode = ed.mode === "simple" ? "steps" : "simple"; renderEditor(); return; }
+  const sm = e.target.closest("details[data-more] > summary"); if (sm) { const k = sm.parentElement.dataset.more; setTimeout(() => { sm.parentElement.open ? ed.open.add(k) : ed.open.delete(k); }); return; }
+  const wh = e.target.closest("[data-who]"); if (wh) { ed.who = wh.dataset.who; renderEditor(); return; }
+  const j = e.target.closest("[data-jump]"); if (j) { e.preventDefault(); document.getElementById("q-" + j.dataset.jump).scrollIntoView({ behavior: "smooth", block: "center" }); return; }
+  const ds = e.target.closest("[data-dest]"); if (ds) { const x = DEST.find((d) => d[0] === ds.dataset.dest); const on = destOn(x); x[2].forEach((c) => on ? ed.where.delete(c) : ed.where.add(c)); renderEditor(); return; }
+  const ad = e.target.closest("[data-anydata]"); if (ad) { ed.anyData = !ed.anyData; if (ed.anyData) ed.data.clear(); renderEditor(); return; }
+  const eg = e.target.closest("[data-eg]"); if (eg) { document.getElementById("describe").value = eg.dataset.eg; document.getElementById("fill").click(); return; }
+  if (e.target.id === "fill") { const t = document.getElementById("describe").value; const n = describe(t); renderEditor(); toast(n ? `Filled in from "${t}". Check the blanks below.` : "Could not read that; pick from the lists below."); return; }
+  if (e.target.id === "saved-another") { startEditor(null); return; }
+  if (e.target.id === "saved-release") { ed.saved = ""; go("policies"); document.getElementById("pend-publish").click(); return; }
   const s = e.target.closest("[data-es]"); if (s) { ed.step = +s.dataset.es; renderEditor(); return; }
   const a = e.target.closest("[data-any]"); if (a) { ed.any = a.dataset.any === "1"; renderEditor(); return; }
   const t = e.target.closest("[data-d],[data-w],[data-o]"); if (!t) return;
-  if (t.dataset.d) ed.data.has(t.dataset.d) ? ed.data.delete(t.dataset.d) : ed.data.add(t.dataset.d);
+  if (t.dataset.d) { ed.anyData = false; ed.data.has(t.dataset.d) ? ed.data.delete(t.dataset.d) : ed.data.add(t.dataset.d); }
   if (t.dataset.w) ed.where.has(t.dataset.w) ? ed.where.delete(t.dataset.w) : ed.where.add(t.dataset.w);
   if (t.dataset.o) ed.out = t.dataset.o;
   renderEditor();
+});
+document.getElementById("v-editor").addEventListener("input", (e) => { if (e.target.id === "pname") { ed.name = e.target.value; document.getElementById("ed-title").textContent = ed.name || autoName(); } });
+// New policy chooser: template or blank, one entry point
+const TPL_RULE = { "Aadhaar and PAN leaving the device": [["Aadhaar", "PAN"], ["AI prompt", "Email", "USB", "Browser upload"]], "Payment cards leaving the device": [["Payment card"], ["Email", "USB", "Browser upload"]], "Bank statements to personal email": [["Bank account + IFSC"], ["Email"]], "Secrets to AI tools and code": [["Private key", "Cloud key"], ["AI prompt", "Code push"]], "Personal data in AI prompts": [["Aadhaar", "PAN", "Passport"], ["AI prompt"]], "Source code to personal cloud": [["Source code"], ["Cloud sync", "Browser upload"]] };
+function startEditor(t) {
+  const r = t ? TPL_RULE[t[0]] : [[], []];
+  Object.assign(ed, { step: 0, mode: "simple", who: "Everyone", data: new Set(r[0]), where: new Set(r[1]), out: t ? t[1] : "", any: t ? r[0].length > 1 : false, anyData: false, saved: "", name: t ? t[0] : "", open: new Set() });
+  document.getElementById("rel-modal").classList.remove("on"); go("editor");
+}
+document.getElementById("new-pol").onclick = () => {
+  openSheet("New policy", `<p class="muted" style="margin-top:0">Start from a tested template, or describe your own in one sentence. Both open the same one-page editor. <span class="newtag">NEW</span></p>
+    <h3>Recommended templates</h3>${TPL.filter((t) => t[4]).map((t) => `<button class="preset" style="display:block;width:100%;text-align:left;margin-bottom:6px" data-tuse="${TPL.indexOf(t)}"><b>${t[0]}</b> <span class="chip c-neu">${OUT_WORD[t[1]]}</span><br><small>${t[2]} · ${t[3]} · starts in Monitoring</small></button>`).join("")}
+    <div class="row between" style="margin-top:10px"><a href="#" data-go="templates">Browse all templates and packs →</a><button class="btn primary" id="start-blank">Start blank</button></div>`);
+};
+document.getElementById("rm").addEventListener("click", (e) => {
+  const u = e.target.closest("[data-tuse]"); if (u) { startEditor(TPL[+u.dataset.tuse]); return; }
+  if (e.target.closest("#start-blank")) startEditor(null);
 });
 document.getElementById("ed-back").onclick = () => { if (ed.step) { ed.step--; renderEditor(); } };
 document.getElementById("ed-next").onclick = () => { if (ed.step < 4) { ed.step++; renderEditor(); } };
@@ -1089,6 +1194,7 @@ function saveNew(on) {
   const where = [...ed.where].join(", ") || "any destination";
   policies.unshift({ id, name, rule: [[...ed.data].join(" or "), where, VERB[ed.out]], scope: "Everyone", out: ed.out, state: "off", m: 0, owner: "AA", pending: on ? "mon" : undefined, note: "Saved, off", ch: [...ed.where].slice(0, 3), dt: [...ed.data], applies: "All devices", changed: "You · now", sev: "High", order: 80, on });
   if (on) pending.push({ pid: id, to: "mon", text: `${name}: new, Monitoring`, scope: "Workspace" });
+  if (ed.mode === "simple" && on) { renderPending(); ed.saved = name; renderEditor(); document.getElementById("panel").scrollTo(0, 0); return; }
   ed.step = 0; renderPending(); go("policies");
   toast(on ? "Created as a pending change. Release it to start monitoring on the Pilot ring." : "Saved. It stays off until you turn it on.");
 }
