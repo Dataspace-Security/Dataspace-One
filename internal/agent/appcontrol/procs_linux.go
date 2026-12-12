@@ -20,7 +20,7 @@ func ListProcesses() ([]Proc, error) {
 	users := map[uint32]string{}
 	var out []Proc
 	for _, e := range ents {
-		pid, err := strconv.Atoi(e.Name())
+		pid, err := atoi32(e.Name())
 		if err != nil {
 			continue
 		}
@@ -32,7 +32,7 @@ func ListProcesses() ([]Proc, error) {
 		if !ok {
 			continue
 		}
-		p := Proc{PID: int32(pid), PPID: ppid, Start: start}
+		p := Proc{PID: pid, PPID: ppid, Start: start}
 		p.Exe, _ = os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
 		p.Exe = strings.TrimSuffix(p.Exe, " (deleted)")
 		if fi, err := os.Stat(fmt.Sprintf("/proc/%d", pid)); err == nil {

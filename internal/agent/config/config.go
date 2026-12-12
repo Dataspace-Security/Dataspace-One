@@ -448,11 +448,11 @@ func writeMarkers(paths []string) {
 		// person it is for. A marker that is not a plain file is left alone.
 		if fi, err := os.Lstat(p); err == nil {
 			if fi.Mode().IsRegular() && fi.Mode().Perm() != 0o644 {
-				_ = os.Chmod(p, 0o644)
+				_ = os.Chmod(p, 0o644) // #nosec G302 -- the enrolment marker is meant to be readable by everyone
 			}
 			continue
 		}
-		if f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644); err == nil {
+		if f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644); err == nil { // #nosec G302 -- the enrolment marker is meant to be readable by everyone
 			_ = f.Chmod(0o644)
 			_ = f.Close()
 		}

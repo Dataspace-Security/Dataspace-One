@@ -46,3 +46,12 @@ PowerShell parser. Run them on an AD workstation first — a syntax check with
 `powershell -NoProfile -Command $null = [System.Management.Automation.Language.Parser]::ParseFile('<script>.ps1', [ref]$null, [ref]$null)`
 or simply dot-scoping with `-DryRun` / a test machine — before relying on a
 fleet rollout.
+
+## Trusting your own signing CA
+
+[trust-signing-ca.ps1](trust-signing-ca.ps1) puts the root of your own code-signing CA in
+Trusted Root and the signing certificate in Trusted Publishers on the machine it runs on
+(administrator; safe to re-run; `-Remove` undoes it). It checks the root's SHA-256 against
+the one you pass before trusting it. Use it as a GPO computer startup script, an Intune
+script, or by hand. See [docs/deploy/internal-signing.md](../../docs/deploy/internal-signing.md).
+It has not been run on a Windows machine.

@@ -38,7 +38,7 @@ import (
 const samlRequestCookie = "dlp_saml"
 
 func (s *Server) setSAMLCookie(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
-	c := &http.Cookie{
+	c := &http.Cookie{ // #nosec G124 -- HttpOnly and SameSite are set; Secure follows the request scheme (requestIsHTTPS) so local development over plain HTTP still signs in
 		Name: samlRequestCookie, Value: value, Path: samlsp.PathPrefix, MaxAge: maxAge,
 		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: requestIsHTTPS(r),
 	}

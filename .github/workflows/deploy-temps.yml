@@ -287,6 +287,10 @@ jobs:
       # SHA256SUMS over every file. The server refuses to start if the two
       # disagree with the files.
       - name: Checksums for the agent downloads
+        env:
+          # The public root of the build's own signing CA, when the setup
+          # workflow made one: published so the Windows script trusts it.
+          SIGNING_ROOT_CERT: ${{ vars.SIGNING_ROOT_CERT }}
         run: |
           set -euo pipefail
           bash scripts/finish-agent-dist.sh stage/agent "0.2.${{ github.run_number }}"

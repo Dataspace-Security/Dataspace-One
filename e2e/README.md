@@ -151,7 +151,7 @@ component every destructive action in the console shares.
 
 ## Prerequisites
 
-- PostgreSQL 16 reachable as a superuser at `postgres:postgres@127.0.0.1:5432`
+- PostgreSQL 18 reachable as a superuser at `postgres:postgres@127.0.0.1:5432`
   (or `DLP_E2E_DATABASE_URL`), with `psql` on PATH — the seed runs
   `deploy/bootstrap.sql` through it, as the test suites do.
 - Go, Node 22 and the console's `node_modules` (`npm ci` in `web/console`, or a
@@ -165,7 +165,7 @@ component every destructive action in the console shares.
 ## CI
 
 `.github/workflows/e2e.yml` runs `make e2e` as its own workflow (push to
-`main`, pull requests, weekly schedule, and `workflow_dispatch`). A Postgres 16
+`main`, pull requests, weekly schedule, and `workflow_dispatch`). A Postgres 18
 service container, `npm ci` in `web/console`, and `npx playwright install
 --with-deps chromium` cover the prerequisites the Go suites get from
 testcontainers. It is deliberately **not** part of `make test-ci` / `ci.yml`:

@@ -55,7 +55,7 @@ platform covers is in [AGENT.md](../AGENT.md).
   EOF
   ```
 
-  An unsigned build has no key to import: apt then needs `[trusted=yes]` and
+  Make your own signing key with `scripts/internal-gpg.sh` (docs/deploy/internal-signing.md). An unsigned build has no key to import: apt then needs `[trusted=yes]` and
   dnf `gpgcheck=0`, which you should not keep in production.
 - An enrolment code from **Devices → Add devices** (`dsone1.…`) with a finite
   **Max uses** and an expiry; revoke it when the rollout is done.

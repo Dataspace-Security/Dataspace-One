@@ -183,7 +183,7 @@ func (s *Server) exportOut(w http.ResponseWriter, r *http.Request, p tenancy.Pri
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, reports.Filename(out.Title, out.Period, format)))
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	_, _ = w.Write(file)
+	_, _ = w.Write(file) // #nosec G705 -- a generated report file served as a download with its own content type and nosniff
 }
 
 // handleExportReport exports a built-in report or an unsaved custom spec.

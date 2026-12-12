@@ -24,12 +24,20 @@
 #   pfx                 osslsigncode with a PKCS#12 file:
 #     WINDOWS_SIGNING_CERT       base64 of the .pfx (certificate, chain, key)
 #     WINDOWS_SIGNING_PASSWORD   the .pfx password
+#   internal-ca         The same, for a certificate from your own CA
+#                       (scripts/internal-ca.sh; docs/deploy/internal-signing.md):
+#                       it needs the same two secrets, and verifies each
+#                       signature against the root certificate in the .pfx's
+#                       chain, since your root is in no public trust store.
 #   sslcom-esigner      SSL.com eSigner cloud signing (CodeSignTool). STUB.
 #   certum-simplysign   Certum SimplySign cloud signing (PKCS#11). STUB.
 #
 # Every mode:
 #   WINDOWS_TIMESTAMP_URL      optional RFC 3161 timestamp server
-#                              (default http://timestamp.digicert.com)
+#                              (default http://timestamp.digicert.com; "none"
+#                              signs without one, for tests: a signature with
+#                              no timestamp stops being valid when the
+#                              certificate expires)
 #
 # A certificate issued since 2023 lives on a hardware token or a cloud HSM
 # (CA/B Forum baseline requirements), so it has no .pfx to export: "pfx" then
@@ -60,6 +68,8 @@ if [[ -z "$mode" ]]; then
 fi
 
 timestamp="${WINDOWS_TIMESTAMP_URL:-http://timestamp.digicert.com}"
+ts_args=(-ts "$timestamp")
+[[ "$timestamp" == none ]] && ts_args=()
 description="${SIGN_DESCRIPTION:-DSS One Agent}"
 info_url="https://dataspacesecurity.com"
 
@@ -87,6 +97,20 @@ setup_pfx() {
     printf '%s' "${WINDOWS_SIGNING_PASSWORD:-}" >"$work/pass"
 }
 
+# internal-ca signs exactly as pfx does. Its certificate chains to a root that
+# is in no public trust store, so the root travelling in the .pfx (the last
+# certificate of the chain) is what verification trusts.
+setup_internal_ca() {
+    setup_pfx
+    openssl pkcs12 -in "$work/cert.pfx" -passin "file:$work/pass" -cacerts -nokeys \
+        -out "$work/chain.pem" 2>/dev/null
+    grep -q 'BEGIN CERTIFICATE' "$work/chain.pem" || {
+        echo "sign-windows: SIGNING_MODE=internal-ca, but the .pfx holds no CA certificate (run scripts/internal-ca.sh, which includes the root)" >&2
+        exit 1
+    }
+}
+sign_internal_ca() { sign_pfx "$@"; }
+
 sign_pfx() {
     osslsigncode sign \
         -pkcs12 "$work/cert.pfx" \
@@ -94,7 +118,7 @@ sign_pfx() {
         -h sha256 \
         -n "$description" \
         -i "$info_url" \
-        -ts "$timestamp" \
+        "${ts_args[@]}" \
         -in "$1" -out "$2" >/dev/null
 }
 
@@ -157,9 +181,9 @@ none)
         echo "${GITHUB_ACTIONS:+::warning::}sign-windows: no signer configured (WINDOWS_SIGNING_CERT or SIGNING_MODE); $(basename "$f") stays UNSIGNED"
     done
     exit 0 ;;
-pfx | sslcom-esigner | certum-simplysign) ;;
+pfx | internal-ca | sslcom-esigner | certum-simplysign) ;;
 *)
-    echo "sign-windows: unknown SIGNING_MODE '$mode' (pfx, sslcom-esigner, certum-simplysign or none)" >&2
+    echo "sign-windows: unknown SIGNING_MODE '$mode' (pfx, internal-ca, sslcom-esigner, certum-simplysign or none)" >&2
     exit 1 ;;
 esac
 
@@ -184,7 +208,16 @@ for f in "$@"; do
 
     # Verify the signed copy before it replaces the unsigned one: a signature
     # that does not verify is not recorded, and the build fails.
-    osslsigncode verify -in "$signed" >"$work/verify.log" 2>&1 || {
+    verify_args=(-in "$signed")
+    # A public certificate verifies against the system's trust store. An
+    # internal root is in none, so trust the root this build signed with, and
+    # the system's CAs as well, for the timestamp server's certificate.
+    if [[ "$mode" == internal-ca ]]; then
+        cat "$work/chain.pem" "${SSL_CERT_FILE:-/etc/ssl/certs/ca-certificates.crt}" >"$work/trust.pem" 2>/dev/null ||
+            cp "$work/chain.pem" "$work/trust.pem"
+        verify_args=(-CAfile "$work/trust.pem" "${verify_args[@]}")
+    fi
+    osslsigncode verify "${verify_args[@]}" >"$work/verify.log" 2>&1 || {
         echo "sign-windows: the signed $name did not verify:" >&2
         grep -v -i "password" "$work/verify.log" >&2 || true
         exit 1

@@ -12,7 +12,7 @@ name: dssone
 
 services:
   postgres:
-    image: postgres:16
+    image: postgres:18
     restart: unless-stopped
     environment:
       POSTGRES_DB: dlp
@@ -36,7 +36,11 @@ services:
       - -c
       - shared_buffers=1GB
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # PostgreSQL 18 images keep the cluster in a versioned folder under
+      # /var/lib/postgresql, so the volume is mounted there. The volume is
+      # new (pgdata18): a PostgreSQL 16 volume named pgdata cannot be opened
+      # by 18 and is left alone; see docs/runbooks/postgres-18-upgrade.md.
+      - pgdata18:/var/lib/postgresql
       - /var/lib/dssone/wal-archive:/archive
       - /var/lib/dssone/basebackup:/basebackup
       - ./pitr/archive-wal.sh:/usr/local/bin/archive-wal.sh:ro
@@ -117,6 +121,6 @@ secrets:
   agent_key: {file: ./secrets/agent_key.pem}
 
 volumes:
-  pgdata:
+  pgdata18:
   objects:
   caddy_data:

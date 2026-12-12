@@ -28,7 +28,7 @@ The appliance (`deploy/appliance`) does all four. Managed PostgreSQL services
 
 ```
 scripts/pitr-restore.sh -base /var/lib/dssone/basebackup/20261210T013000Z \
-  -data /var/lib/postgresql/16/restore -target '2026-12-10 14:01:30+05:30'
+  -data /var/lib/postgresql/18/restore -target '2026-12-10 14:01:30+05:30'
 ```
 
 Pick a target just before the mistake; recovery applies everything up to it

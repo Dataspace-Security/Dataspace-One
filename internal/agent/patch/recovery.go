@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/dataspace-security/dssone/internal/patch/manifest"
@@ -40,6 +41,22 @@ type recoveryMeta struct {
 	HasCopy bool   `json:"has_copy"`
 }
 
+// recoveryDir is the folder that holds one artifact. A device id such as
+// "bios:latitude 7440" is not a legal Windows folder name (the colon), so
+// there the characters Windows refuses become underscores; elsewhere the id
+// is used as it is, so artifacts already held keep their place.
+func recoveryDir(dataDir, id string) string {
+	if runtime.GOOS == "windows" {
+		id = strings.Map(func(r rune) rune {
+			if strings.ContainsRune(`<>:"/\|?*`, r) || r < 0x20 {
+				return '_'
+			}
+			return r
+		}, id)
+	}
+	return filepath.Join(dataDir, "patch", recoveryDirName, id)
+}
+
 // Hold stores a recovery artifact under the agent data directory.
 // A firmware artifact requires a non-empty image file. A package may be
 // held as the version that was read when there is no file to copy.
@@ -50,7 +67,7 @@ func Hold(dataDir, id, kind, version, source string) (Artifact, error) {
 	if id == "" || kind == "" || version == "" || strings.Contains(id, "..") {
 		return Artifact{}, errors.New("a recovery artifact needs an id, a kind and the version that was read")
 	}
-	dir := filepath.Join(dataDir, "patch", recoveryDirName, id)
+	dir := recoveryDir(dataDir, id)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return Artifact{}, err
 	}
@@ -78,7 +95,7 @@ func Hold(dataDir, id, kind, version, source string) (Artifact, error) {
 // Load reads an artifact held earlier.
 func Load(dataDir, id string) (Artifact, error) {
 	id = strings.TrimSpace(id)
-	dir := filepath.Join(dataDir, "patch", recoveryDirName, id)
+	dir := recoveryDir(dataDir, id)
 	body, err := os.ReadFile(filepath.Join(dir, "meta.json"))
 	if err != nil {
 		return Artifact{}, err

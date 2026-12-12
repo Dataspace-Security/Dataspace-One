@@ -201,7 +201,7 @@ func (s *Server) handleOperatorVerifyCode(w http.ResponseWriter, r *http.Request
 		return
 	}
 	s.auditPlatformAs(r, email, "platform.operator.sign_in", map[string]any{"ip": clientIP(r)})
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- HttpOnly and SameSite are set; Secure follows the request scheme (requestIsHTTPS) so local development over plain HTTP still signs in
 		Name: OperatorCookie, Value: token, Path: operatorCookiePath,
 		Expires: sess.ExpiresAt, HttpOnly: true, SameSite: http.SameSiteStrictMode,
 		Secure: requestIsHTTPS(r),
@@ -232,7 +232,7 @@ func (s *Server) handleOperatorSignOut(w http.ResponseWriter, r *http.Request) {
 		}
 		s.auditPlatformAs(r, sess.Email, "platform.operator.sign_out", nil)
 	}
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- HttpOnly and SameSite are set; Secure follows the request scheme (requestIsHTTPS) so local development over plain HTTP still signs in
 		Name: OperatorCookie, Value: "", Path: operatorCookiePath, MaxAge: -1,
 		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: requestIsHTTPS(r),
 	})
@@ -601,7 +601,7 @@ func (s *Server) handlePlatformEnterTenant(w http.ResponseWriter, r *http.Reques
 	s.auditAsPlatform(r, t.ID, "platform.support.enter", detail)
 	s.log.Info("platform operator entered a workspace", "operator", operator, "tenant", t.Slug)
 
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- HttpOnly and SameSite are set; Secure follows the request scheme (requestIsHTTPS) so local development over plain HTTP still signs in
 		Name: SessionCookie, Value: token, Path: "/", Expires: session.ExpiresAt,
 		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: requestIsHTTPS(r),
 	})

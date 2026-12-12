@@ -46,6 +46,11 @@ jobs:
           go-version-file: go.mod
           check-latest: false
 
+      # deploy/internal_signing_test.go signs a Windows executable with your
+      # own CA and verifies it; it skips without osslsigncode.
+      - name: Install osslsigncode
+        run: (sudo apt-get update -qq || true); sudo apt-get install -y -qq osslsigncode >/dev/null
+
       - name: Formatting
         run: |
           unformatted="$(gofmt -l .)"

@@ -238,7 +238,7 @@ func (s *Server) handlePartnerEnter(w http.ResponseWriter, r *http.Request) {
 	if err := s.db.RevokeSession(r.Context(), p.TenantID, p.SessionID, now); err != nil {
 		s.log.Warn("could not end the partner session being left", "err", err)
 	}
-	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: token, Path: "/", Expires: session.ExpiresAt,
+	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: token, Path: "/", Expires: session.ExpiresAt, // #nosec G124 -- HttpOnly and SameSite are set; Secure follows the request scheme (requestIsHTTPS) so local development over plain HTTP still signs in
 		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: requestIsHTTPS(r)})
 	writeJSON(w, r, http.StatusOK, sessionResponse{
 		UserID: entry.User.ID.String(), TenantID: customerID.String(), Email: entry.User.Email,

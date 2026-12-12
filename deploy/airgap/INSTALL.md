@@ -179,7 +179,7 @@ has no system roots at all). No roots are built into the binary.
 `compose.yml` mounts a named `objects` volume at `/var/lib/dssone/objects` and sets
 `DLP_OBJECTSTORE_DIR` to it. That is the whole default: a local directory for
 evidence, reports and exports, no extra service, nothing leaving the host. Back
-the `objects` volume up alongside `pgdata`.
+the `objects` volume up alongside `pgdata18`.
 
 The **log lake** (a compressed copy of events in the object store, with a
 tenant-scoped query/export API) is off. To turn it on, uncomment the

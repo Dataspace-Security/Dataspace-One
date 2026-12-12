@@ -5,7 +5,7 @@ import (
 	"crypto/cipher"
 	"crypto/pbkdf2"
 	"crypto/rsa"
-	"crypto/sha1"
+	"crypto/sha1" // #nosec G505 -- PBKDF2 with HMAC-SHA1 is what a Box key file may name; used only to read it
 	"crypto/sha256"
 	"crypto/sha512"
 	"crypto/x509"

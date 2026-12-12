@@ -1,0 +1,71 @@
+# Makes, and keeps renewed, the build's own signing identities: the Windows
+# code-signing CA and the Linux GPG key. Nothing to buy and nothing to paste:
+# it generates them and stores them as this repository's secrets and variables
+# (scripts/signing-bootstrap.sh; docs/deploy/internal-signing.md).
+#
+# One thing has to be done by a person, once: GitHub does not let a workflow's
+# own token write secrets, so save a fine-grained personal access token for this
+# repository (permissions: Secrets read and write, Variables read and write) as
+# the secret SIGNING_ADMIN_TOKEN. After that, run this workflow once ("Run
+# workflow", mode init). It then renews the Windows signing certificate on
+# its own each month, when it is within 90 days of expiry.
+name: Signing setup
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "init makes the identities; renew reissues the Windows certificate"
+        type: choice
+        options: [init, renew]
+        default: init
+      force:
+        description: "Replace an existing setup (init) or renew early (renew). Replacing the root makes machines that trusted the old one reject new builds."
+        type: boolean
+        default: false
+  schedule:
+    - cron: "23 4 3 * *" # monthly; renews only when near expiry
+
+permissions:
+  contents: read
+
+concurrency:
+  group: signing-setup
+  cancel-in-progress: false
+
+jobs:
+  signing:
+    name: ${{ github.event_name == 'schedule' && 'renew' || inputs.mode }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the token
+        env:
+          SIGNING_ADMIN_TOKEN: ${{ secrets.SIGNING_ADMIN_TOKEN }}
+        run: |
+          if [ -z "$SIGNING_ADMIN_TOKEN" ]; then
+            echo "::error::Save a fine-grained token (Secrets and Variables: read and write, this repository only) as the secret SIGNING_ADMIN_TOKEN first; see the comment at the top of this workflow."
+            exit 1
+          fi
+
+      - name: Install tools
+        run: sudo apt-get install -y -qq gnupg openssl >/dev/null
+
+      - name: Run
+        env:
+          GH_TOKEN: ${{ secrets.SIGNING_ADMIN_TOKEN }}
+          REPO: ${{ github.repository }}
+          FORCE: ${{ inputs.force && '1' || '' }}
+          # Used by renew only: the stored root key, so renewal needs no one.
+          SIGNING_ROOT_KEY: ${{ secrets.SIGNING_ROOT_KEY }}
+          SIGNING_ROOT_KEY_PASSPHRASE: ${{ secrets.SIGNING_ROOT_KEY_PASSPHRASE }}
+          MODE: ${{ github.event_name == 'schedule' && 'renew' || inputs.mode }}
+        run: |
+          set -euo pipefail
+          # A scheduled run on a repository that was never set up has nothing to renew.
+          if [ "$MODE" = renew ] && [ -z "$SIGNING_ROOT_KEY" ]; then
+            echo "No signing identity yet (run this workflow once with mode init); nothing to renew."
+            exit 0
+          fi
+          scripts/signing-bootstrap.sh "$MODE"

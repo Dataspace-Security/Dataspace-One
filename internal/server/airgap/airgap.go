@@ -327,7 +327,7 @@ func Open(r io.Reader, now time.Time, verify func(manifest, sig []byte, keyID st
 				}
 			}
 			base := strings.TrimPrefix(name, "agent/")
-			out, err := os.OpenFile(filepath.Join(o.AgentDir, base), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+			out, err := os.OpenFile(filepath.Join(o.AgentDir, base), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644) // #nosec G302 -- a downloadable agent file, public by design
 			if err != nil {
 				return nil, err
 			}
@@ -384,7 +384,7 @@ func (o *Opened) InstallAgentRelease(distDir string) (string, error) {
 			os.RemoveAll(tmp)
 			return "", err
 		}
-		dst, err := os.OpenFile(filepath.Join(tmp, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o755)
+		dst, err := os.OpenFile(filepath.Join(tmp, name), os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o755) // #nosec G302 -- a downloadable agent file, public by design
 		if err == nil {
 			_, err = io.Copy(dst, src)
 			dst.Close()
@@ -397,11 +397,11 @@ func (o *Opened) InstallAgentRelease(distDir string) (string, error) {
 		sums = append(sums, sum+"  "+name)
 	}
 	sort.Strings(sums)
-	if err := os.WriteFile(filepath.Join(tmp, "SHA256SUMS"), []byte(strings.Join(sums, "\n")+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(tmp, "SHA256SUMS"), []byte(strings.Join(sums, "\n")+"\n"), 0o644); err != nil { // #nosec G306 -- the checksum list and version are public with the agent files
 		os.RemoveAll(tmp)
 		return "", err
 	}
-	if err := os.WriteFile(filepath.Join(tmp, "VERSION"), []byte(o.Manifest.AgentVersion+"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(tmp, "VERSION"), []byte(o.Manifest.AgentVersion+"\n"), 0o644); err != nil { // #nosec G306 -- the checksum list and version are public with the agent files
 		os.RemoveAll(tmp)
 		return "", err
 	}

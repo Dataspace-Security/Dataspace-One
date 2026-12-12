@@ -264,7 +264,7 @@ func (s *Server) handleSwitchWorkspace(w http.ResponseWriter, r *http.Request) {
 
 	s.log.Info("switched workspace", "email", p.Email, "from", from.Slug, "to", target.Slug, "role", target.Role)
 
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- HttpOnly and SameSite are set; Secure follows the request scheme (requestIsHTTPS) so local development over plain HTTP still signs in
 		Name:     SessionCookie,
 		Value:    token,
 		Path:     "/",

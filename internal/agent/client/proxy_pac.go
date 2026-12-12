@@ -336,7 +336,7 @@ type candidate struct {
 
 // probe reports whether a TCP connection to addr succeeds. Replaced in tests.
 var probe = func(addr string) bool {
-	c, err := net.DialTimeout("tcp", addr, probeTimeout)
+	c, err := net.DialTimeout("tcp", addr, probeTimeout) // #nosec G704 -- the point is to test whether the proxy the PAC named answers; only a connect, nothing is sent
 	if err != nil {
 		return false
 	}

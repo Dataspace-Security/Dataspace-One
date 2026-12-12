@@ -263,5 +263,5 @@ func (s *Server) handleMailAddinAsset(w http.ResponseWriter, r *http.Request) {
 	if ext == ".js" {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 	}
-	_, _ = w.Write(body)
+	_, _ = w.Write(body) // #nosec G705 -- a static add-in asset served with a fixed content type and nosniff
 }

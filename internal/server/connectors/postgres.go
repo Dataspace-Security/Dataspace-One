@@ -60,7 +60,7 @@ func (p *postgres) dial(ctx context.Context) (*pgx.Conn, error) {
 	case "verify-full":
 		conf.TLSConfig = &tls.Config{ServerName: p.cfg.Host, MinVersion: tls.VersionTLS12}
 	default: // require: encrypted, certificate not checked (libpq's meaning)
-		conf.TLSConfig = &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12} //nolint:gosec // sslmode=require semantics, chosen by the admin
+		conf.TLSConfig = &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS12} // #nosec G402 -- sslmode=require semantics (encrypt, do not verify), chosen by the admin
 	}
 	conf.Fallbacks = nil
 	// The SSRF guard on the address actually dialled: in the hosted

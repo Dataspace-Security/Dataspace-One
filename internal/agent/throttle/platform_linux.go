@@ -84,7 +84,7 @@ func idleTime() (time.Duration, bool) {
 		if len(fields) == 0 {
 			continue
 		}
-		props, err := exec.CommandContext(ctx, "loginctl", "show-session", fields[0],
+		props, err := exec.CommandContext(ctx, "loginctl", "show-session", fields[0], // #nosec G204 -- a fixed program; the session id is a token from loginctl's own listing
 			"-p", "Class", "-p", "Active", "-p", "Remote", "-p", "IdleHint", "-p", "IdleSinceHint").Output()
 		if err != nil {
 			continue

@@ -806,7 +806,7 @@ func (s *Server) handleRecovery(w http.ResponseWriter, r *http.Request) {
 	s.auditOn(r, p, "session.break_glass", "session", session.ID.String(), detail)
 	s.log.Warn("signed in via break-glass recovery code; the code is spent", "email", user.Email, "tenant", user.TenantID)
 
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- HttpOnly and SameSite are set; Secure follows the request scheme (requestIsHTTPS) so local development over plain HTTP still signs in
 		Name: SessionCookie, Value: token, Path: "/", Expires: session.ExpiresAt,
 		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: requestIsHTTPS(r),
 	})

@@ -224,7 +224,7 @@ func (s *Server) handleOIDCStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- HttpOnly and SameSite are set; Secure follows the request scheme (requestIsHTTPS) so local development over plain HTTP still signs in
 		Name:     oidcStateCookie,
 		Value:    result.SealedState,
 		Path:     RedirectPathPrefix,
@@ -253,7 +253,7 @@ func (s *Server) handleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	// before anything is written, as the SAML ACS does: a Set-Cookie added
 	// after the redirect (a defer did this once) never reaches the browser.
 	// The request still carries the cookie, so it is read below as before.
-	http.SetCookie(w, &http.Cookie{
+	http.SetCookie(w, &http.Cookie{ // #nosec G124 -- HttpOnly and SameSite are set; Secure follows the request scheme (requestIsHTTPS) so local development over plain HTTP still signs in
 		Name: oidcStateCookie, Value: "", Path: RedirectPathPrefix,
 		MaxAge: -1, HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: requestIsHTTPS(r),
 	})

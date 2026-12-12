@@ -25,6 +25,13 @@ type Proc struct {
 
 // ParsePS reads `ps -axww -o pid=,ppid=,uid=,user=,comm=` as the macOS
 // monitor runs it; comm is the executable's full path on macOS.
+// atoi32 parses a decimal that must fit an int32 (a pid, a uid): a larger
+// value is an error rather than a number that wraps.
+func atoi32(s string) (int32, error) {
+	n, err := strconv.ParseInt(s, 10, 32)
+	return int32(n), err
+}
+
 func ParsePS(out string) []Proc {
 	var procs []Proc
 	for _, line := range strings.Split(out, "\n") {
@@ -32,9 +39,9 @@ func ParsePS(out string) []Proc {
 		if len(f) < 5 {
 			continue
 		}
-		pid, err1 := strconv.Atoi(f[0])
-		ppid, err2 := strconv.Atoi(f[1])
-		uid, err3 := strconv.Atoi(f[2])
+		pid, err1 := atoi32(f[0])
+		ppid, err2 := atoi32(f[1])
+		uid, err3 := atoi32(f[2])
 		if err1 != nil || err2 != nil || err3 != nil {
 			continue
 		}
@@ -50,7 +57,7 @@ func ParsePS(out string) []Proc {
 		if !strings.HasPrefix(exe, "/") {
 			exe = ""
 		}
-		procs = append(procs, Proc{PID: int32(pid), PPID: int32(ppid), User: f[3], Root: uid == 0, Exe: exe})
+		procs = append(procs, Proc{PID: pid, PPID: ppid, User: f[3], Root: uid == 0, Exe: exe})
 	}
 	return procs
 }
@@ -68,7 +75,7 @@ func ParseProcStat(stat string) (ppid int32, start int64, ok bool) {
 	if len(f) < 20 {
 		return 0, 0, false
 	}
-	p, err := strconv.Atoi(f[1])
+	p, err := atoi32(f[1])
 	if err != nil {
 		return 0, 0, false
 	}
@@ -76,5 +83,5 @@ func ParseProcStat(stat string) (ppid int32, start int64, ok bool) {
 	if err != nil {
 		return 0, 0, false
 	}
-	return int32(p), s, true
+	return p, s, true
 }

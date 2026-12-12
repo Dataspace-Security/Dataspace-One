@@ -8,7 +8,7 @@
 * **Organization:** Interior Designing Enterprise (India).
 * **Endpoints:** 150 Windows 10/11 Laptops (90% on-premises across 4 branch studios, 10% hybrid/field).
 * **Storage Infrastructure:** 4 On-Premises Windows Storage Servers (~30 TB each = **120 TB total** across 4 studio locations), hosting CAD drawings (`.dwg`, `.dxf`), BIM models (`.rvt`), 3D scenes (`.skp`, `.3ds`), PDF blueprints, and project estimation/BOQ spreadsheets (`.xlsx`).
-* **Platform Topology:** Dataspace One combined binary (`dssone-server`, `dssone-agent`, `dssonectl`), single PostgreSQL 16 database with forced Row-Level Security (RLS), and Chrome/Edge MV3 browser extension.
+* **Platform Topology:** Dataspace One combined binary (`dssone-server`, `dssone-agent`, `dssonectl`), single PostgreSQL 18 database with forced Row-Level Security (RLS), and Chrome/Edge MV3 browser extension.
 
 ### Core Policy Requirements
 1. **OneDrive $\to$ Corporate Email:** **DETECT ONLY** (Monitor, score, and log incidents; do NOT block user workflow).
@@ -36,7 +36,7 @@
                                │  - REST API & Console (:8080)                    │
                                │  - Agent Ingest & Policy Server (:8443)          │
                                │  - Offline Patch Repository (/var/dssone/patch)  │
-                               │  - PostgreSQL 16 with Forced RLS                 │
+                               │  - PostgreSQL 18 with Forced RLS                 │
                                └──────────────────────────────────────────────────┘
 ```
 
@@ -64,7 +64,7 @@ Before enrolling endpoints, confirm these two adjustments discovered during the 
 ### 3.1 Environment Configuration
 Create `/etc/dssone/server.env`:
 ```bash
-# Database Configuration (PostgreSQL 16 with RLS)
+# Database Configuration (PostgreSQL 18 with RLS)
 # Secrets shown as placeholders — set real values via a secrets manager at deploy time.
 DLP_DATABASE_URL="postgres://dlp_app:${DB_APP_PASSWORD}@127.0.0.1:5432/dlp?sslmode=disable"
 DLP_SYSTEM_DATABASE_URL="postgres://dlp_system:${DB_SYSTEM_PASSWORD}@127.0.0.1:5432/dlp?sslmode=disable"

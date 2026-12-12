@@ -86,7 +86,10 @@ func TestRebootPassAsksDefersThenForces(t *testing.T) {
 	plat := &tpPlat{}
 	prompt := &promptStub{choice: Defer}
 	m, err := NewManager(ManagerOptions{DataDir: dir, Platform: plat, Prompter: prompt,
-		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return clock }})
+		// Nobody is presenting: the real check reads this machine's own
+		// session, which a CI runner's desktop can answer either way.
+		Busy: func(context.Context) (bool, string) { return false, "" },
+		Log:  slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return clock }})
 	if err != nil {
 		t.Fatal(err)
 	}
