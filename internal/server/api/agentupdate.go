@@ -190,7 +190,9 @@ func (s *Server) handleAgentUpdateStatus(w http.ResponseWriter, r *http.Request)
 	}
 
 	if states, err := s.db.AgentUpdateStates(ctx, tenantID); err == nil {
-		out.States = states
+		// append keeps the empty list when there are no rows: a nil slice
+		// encodes as null, which the console cannot filter.
+		out.States = append(out.States, states...)
 	} else {
 		s.fail(w, r, err)
 		return

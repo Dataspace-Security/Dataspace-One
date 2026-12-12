@@ -33,7 +33,7 @@ export function devicesToUpdate(
   version: string,
 ): number {
   let n = 0;
-  for (const r of s.rings) {
+  for (const r of s.rings ?? []) {
     for (const v of r.versions) if (v.version !== version) n += v.devices;
   }
   return n;
@@ -44,7 +44,7 @@ export function devicesToUpdate(
 export function devicesNeedingManualInstall(
   s: Pick<AgentUpdateStatus, "states">,
 ): number {
-  return s.states
+  return (s.states ?? [])
     .filter((x) => x.state === "managed")
     .reduce((n, x) => n + x.devices, 0);
 }
@@ -79,7 +79,7 @@ export function AgentUpdateDialog({
 
   const total = status ? devicesToUpdate(status, version) : undefined;
   const manual = status ? devicesNeedingManualInstall(status) : 0;
-  const pilot = status?.rings[0];
+  const pilot = status?.rings?.[0];
 
   const start = async () => {
     setBusy(true);
