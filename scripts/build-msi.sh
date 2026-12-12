@@ -93,6 +93,21 @@ if command -v msibuild >/dev/null 2>&1 && command -v msiinfo >/dev/null 2>&1; th
     done
 fi
 
+# Give every program in the package the product's version in the File table.
+# wixl leaves it empty, which makes each one an unversioned file, and Windows
+# Installer replaces an unversioned file only if the copy on disk was never
+# modified. An agent that has updated itself in place has been modified, so
+# during an upgrade the new package decided "leave it" at costing time, the
+# old package was then removed, and RunAgentInstall failed with error 2753
+# (file not marked for installation) and the whole install with 1603. With a
+# version the new file replaces any unversioned copy and any older one.
+if command -v msibuild >/dev/null 2>&1 && command -v msiinfo >/dev/null 2>&1; then
+    keys=$(msiinfo export "$OUT/DataspaceOneAgent.msi" File 2>/dev/null | tr -d '\r' | awk -F'\t' 'NR > 3 && ($3 ~ /\.exe$/ || $3 ~ /\.sys$/) { print $1 }' || true)
+    for key in $keys; do
+        msibuild "$OUT/DataspaceOneAgent.msi" -q "UPDATE \`File\` SET \`Version\` = '$VERSION' WHERE \`File\` = '$key'"
+    done
+fi
+
 echo "build-msi: wrote $OUT/DataspaceOneAgent.msi"
 echo "build-msi: NOT VERIFIED -- this package has never been installed on Windows."
 
@@ -136,6 +151,14 @@ if command -v msiinfo >/dev/null 2>&1; then
     props=$(msiinfo export "$OUT/DataspaceOneAgent.msi" Property 2>/dev/null || true)
     if ! grep -q "MsiHiddenProperties.*TOKEN" <<<"$props"; then
         echo "build-msi: TOKEN is not hidden, so the enrollment token would be written to the world-readable installer log" >&2
+        exit 1
+    fi
+    # Every program carries the product version, so an upgrade replaces the
+    # copy on disk (see the File table note above).
+    files=$(msiinfo export "$OUT/DataspaceOneAgent.msi" File 2>/dev/null | tr -d '\r' || true)
+    unversioned=$(awk -F'\t' -v v="$VERSION" 'NR > 3 && ($3 ~ /\.exe$/ || $3 ~ /\.sys$/) && $5 != v { print $1 }' <<<"$files")
+    if [ -n "$unversioned" ]; then
+        echo "build-msi: these programs have no File version, so an upgrade over a self-updated agent can skip them and fail with error 2753: $unversioned" >&2
         exit 1
     fi
     # The version is what MajorUpgrade compares. A package that ignored it
