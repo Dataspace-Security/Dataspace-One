@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"flag"
 	"fmt"
 	"log/slog"
 	"os"
@@ -53,6 +54,34 @@ func validateLakeConfig(cfg config, objs objstore.Store, log *slog.Logger) error
 			"so the console's event counts exclude them", "tenancy", cfg.tenancy)
 	}
 	return nil
+}
+
+// resolveActivityArchive turns the activity archive on by default wherever
+// an object store is configured, so the console's All activity page shows
+// each day's records and not only its counts. Naming it, by flag or by
+// DLP_ACTIVITY_ARCHIVE (true or false), always wins; with no object store
+// there is nothing to write to and it stays off, as before. An S3 setting
+// without a named backend is left to validateActivityConfig's own check only
+// when the archive was asked for: it is not switched on behind the
+// operator's back, because the object store would open on local disk.
+func resolveActivityArchive(cfg *config, objs objstore.Store, log *slog.Logger) {
+	named := false
+	if _, ok := os.LookupEnv("DLP_ACTIVITY_ARCHIVE"); ok {
+		named = true
+	}
+	flag.Visit(func(f *flag.Flag) {
+		if f.Name == "activity-archive" {
+			named = true
+		}
+	})
+	if named || cfg.activityArchive || objs == nil {
+		return
+	}
+	if cfg.objectStoreBackend == "" && (cfg.objectStoreS3Bucket != "" || cfg.objectStoreS3Endpoint != "") {
+		return
+	}
+	cfg.activityArchive = true
+	log.Info("activity archive on: an object store is configured (set DLP_ACTIVITY_ARCHIVE=false to turn it off)")
 }
 
 // validateActivityConfig refuses -activity-archive without an object store,

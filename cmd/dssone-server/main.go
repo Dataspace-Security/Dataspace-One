@@ -278,7 +278,7 @@ type config struct {
 	lakeNodeID  string
 	// activityArchive turns on the full activity log's archive
 	// (internal/server/activity): agents' activity uploads are written to the
-	// object store before they are acknowledged. Off by default; while off the
+	// object store before they are acknowledged. On by default when an object store is configured; while off the
 	// upload route answers 503 and agents keep their activity locally.
 	activityArchive bool
 
@@ -563,7 +563,7 @@ func main() {
 		"node name in log-lake object keys, distinguishing replicas (or set DLP_LAKE_NODE_ID; default the hostname)")
 	flag.BoolVar(&cfg.activityArchive, "activity-archive", os.Getenv("DLP_ACTIVITY_ARCHIVE") == "true",
 		"archive every device's activity log in the object store and sweep it by the workspace's activity retention "+
-			"(or set DLP_ACTIVITY_ARCHIVE=true; needs an object store; default off)")
+			"(or set DLP_ACTIVITY_ARCHIVE=true or false; needs an object store; default on whenever one is configured)")
 	flag.StringVar(&cfg.paymentProvider, "payment-provider", os.Getenv("DLP_PAYMENT_PROVIDER"),
 		"the provider behind the billing ledger: manual (default, records what is owed and collects nothing) | "+
 			"dryrun (a simulated gateway: the same charge, refund and webhook path a real one takes, without a bank "+
@@ -665,6 +665,7 @@ func run(cfg config, log *slog.Logger) error {
 	if err := validateLakeConfig(cfg, objStore, log); err != nil {
 		return err
 	}
+	resolveActivityArchive(&cfg, objStore, log)
 	if err := validateActivityConfig(cfg, objStore); err != nil {
 		return err
 	}

@@ -46,8 +46,12 @@ services:
       - ..:/src
       - dlp-local-gocache:/go
       - ./local-secrets:/secrets:ro
+      - dlp-local-objects:/objects
     environment:
       GOFLAGS: -buildvcs=false
+      # An object store, so the activity archive is on (it is, by default,
+      # wherever one is configured) and All activity lists each day's records.
+      DLP_OBJECTSTORE_DIR: /objects
       DLP_DATABASE_URL: postgres://dlp_app:change-me-in-production@postgres:5432/dlp_local?sslmode=disable
       DLP_SYSTEM_DATABASE_URL: postgres://dlp_system:change-me-in-production@postgres:5432/dlp_local?sslmode=disable
       DLP_DEV_TOKEN: local-dev-token-0123456789
@@ -115,3 +119,4 @@ volumes:
   dlp-local-agent:
   dlp-local-pgdata18:
   dlp-local-gocache:
+  dlp-local-objects:

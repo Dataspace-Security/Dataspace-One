@@ -264,7 +264,9 @@ function Records({
           <Notice tone="info">
             The records stay on each device for now: agents keep a year of
             activity locally, encrypted, and this deployment does not collect
-            them yet (the activity archive is off). The counts above are live.
+            them yet (the activity archive is off: the server needs an object
+            store, for example DLP_OBJECTSTORE_DIR, and then archives by
+            itself). The counts above are live.
           </Notice>
         </div>
       ) : (

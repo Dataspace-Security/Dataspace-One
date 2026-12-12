@@ -373,7 +373,7 @@ Per-tenant, per-data-class retention settings, enforced by a scheduled job —
 | Raw events | 400 days | yes | Tenant-configurable, 30 d floor |
 | Incidents | 7 years | yes | Regulated customers will ask for this. Takes its notes by cascade |
 | Match evidence | 365 days | yes | A year, the product owner's requirement that every activity and its evidence be kept for one year (docs/design/ACTIVITY_LOG.md). Still the most sensitive thing we hold: tenants can shorten it. Nulled in place; the event row survives |
-| Activity log archive | 365 days | yes | Metadata-only record of every evaluated operation, in the object store (`lake/v1/activity/`), swept by whole UTC day under the legal hold. 30 d floor (0641). Off unless `-activity-archive` |
+| Activity log archive | 365 days | yes | Metadata-only record of every evaluated operation, in the object store (`lake/v1/activity/`), swept by whole UTC day under the legal hold. 30 d floor (0641). On whenever an object store is configured; `DLP_ACTIVITY_ARCHIVE=false` turns it off |
 | Expired sessions | on expiry | yes | Not configurable: an expired session is dead by definition |
 | Quarantined files | 180 days, then secure delete | **no** | There is no server-side quarantine store yet. Nothing to sweep |
 | Audit log | indefinite | **no** | See below |
