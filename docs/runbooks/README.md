@@ -21,6 +21,7 @@ incident, the runbook says so.
 |---|---|
 | Take a backup, and put a workspace back | [backup-restore.md](backup-restore.md) |
 | Restore the database to a moment (point-in-time recovery) | [pitr.md](pitr.md) |
+| Move an appliance or air-gapped install from PostgreSQL 16 to 18 | [postgres-18-upgrade.md](postgres-18-upgrade.md) |
 | Prove a backup can be restored | [restore-drill.md](restore-drill.md) |
 | The disaster-recovery drill | [dr-drill.md](dr-drill.md) |
 

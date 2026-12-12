@@ -28,7 +28,7 @@ cd "$root"
 version="${VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo 0.0.0-dev)}"
 out="${OUT:-dist/airgap}"
 image="${IMAGE:-ghcr.io/dataspace-security/dssone-server}"
-postgres_image="${POSTGRES_IMAGE:-postgres:16.4-alpine}"
+postgres_image="${POSTGRES_IMAGE:-postgres:18.7-alpine}"
 
 if ! command -v docker >/dev/null 2>&1; then
     echo "airgap-bundle: docker is required to save images" >&2

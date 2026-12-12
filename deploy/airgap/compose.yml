@@ -39,7 +39,7 @@ services:
   # service is deleted and DLP_DATABASE_URL edited. It is here so the bundle is
   # complete on its own.
   postgres:
-    image: postgres:16.4-alpine@sha256:d898b0b78a2627cb4ee63464a14efc9d296884f1b28c841b0ab7d7c42f1fffdf
+    image: postgres:18.7-alpine@sha256:160c9d77c84f677c94b26bd4756374f9e5a482a2d225b727776e4d8ad864bf58
     pull_policy: never
     restart: unless-stopped
     environment:
@@ -61,7 +61,10 @@ services:
     secrets:
       - postgres_password
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      # PostgreSQL 18 keeps the cluster in a versioned folder under
+      # /var/lib/postgresql. A PostgreSQL 16 volume named pgdata cannot be
+      # opened by 18 and is left alone; see docs/runbooks/postgres-18-upgrade.md.
+      - pgdata18:/var/lib/postgresql
       # Roles and the row-level-security grants. Runs once, on an empty data
       # directory, as the superuser -- which is what bootstrap.sql needs and
       # what the application roles deliberately do not have. bootstrap.sh is
@@ -298,7 +301,7 @@ secrets:
     file: ./secrets/agent_key.pem
 
 volumes:
-  pgdata:
+  pgdata18:
   patch-repo:
-  # The local object store root (DLP_OBJECTSTORE_DIR). Back it up with pgdata.
+  # The local object store root (DLP_OBJECTSTORE_DIR). Back it up with pgdata18.
   objects:

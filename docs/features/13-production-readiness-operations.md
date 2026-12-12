@@ -244,7 +244,7 @@ visible without blocking the run. This is the check the unit suites cannot make 
 `web/console/src/lib/api.ts` and `internal/server/api/server.go` agree -- and it is the
 step to run before and after merging a wave of branches.
 
-`[x]`. `.github/workflows/e2e.yml` runs `make e2e` as its own workflow (Postgres 16
+`[x]`. `.github/workflows/e2e.yml` runs `make e2e` as its own workflow (Postgres 18
 service, Playwright Chromium, console `npm ci`) on push to `main`, pull requests, a weekly
 schedule, and `workflow_dispatch`. Deliberately not part of `make test-ci`: a Chromium
 failure must not read as a tenant-isolation miss. A run still takes several minutes,

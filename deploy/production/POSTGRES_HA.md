@@ -61,7 +61,7 @@ repo1-cipher-pass=<passphrase>
 start-fast=y
 
 [dssone]
-pg1-path=/var/lib/postgresql/16/main
+pg1-path=/var/lib/postgresql/18/main
 ```
 
 A cadence to design around: one full backup weekly, a differential daily, continuous WAL.

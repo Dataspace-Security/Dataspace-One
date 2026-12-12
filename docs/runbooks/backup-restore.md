@@ -37,7 +37,7 @@ locations, two different access lists.
 | --- | --- | --- |
 | Hosted service on Temps (`deploy/temps/deploy.sh`) | `postgres-main`, three members on the Temps mesh; the current primary is the member whose role agent answers `up` on port 6268 | the platform operator. **This repository does not record whether `postgres-main` has WAL archiving or base backups configured, where they go, or how long they are kept.** Confirm it and write the answer into the table at the end of this page. |
 | Your own Postgres (`deploy/production/`) | managed (RDS, Cloud SQL, Azure) or self-managed Patroni | you; [POSTGRES_HA.md](../../deploy/production/POSTGRES_HA.md) is the guidance |
-| Air-gapped bundle (`deploy/airgap/`) | one `postgres:16` container, volume `pgdata` | you; there is no standby, so backups are the only protection |
+| Air-gapped bundle (`deploy/airgap/`) | one `postgres:18` container, volume `pgdata18` | you; there is no standby, so backups are the only protection |
 
 ## Backups
 

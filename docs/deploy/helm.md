@@ -13,7 +13,7 @@ installed on a live cluster by the project. Install it in a test namespace first
 - Kubernetes 1.25 or later, with an ingress controller for the console and a way to give a
   Service a LoadBalancer address for the agent listener.
 - PostgreSQL that you run (a managed service is fine; the project's own stacks use
-  PostgreSQL 16). The chart does not
+  PostgreSQL 18). The chart does not
   install a database.
 - A TLS certificate for the console host, and one for the agent listener from a CA the
   fleet trusts.
