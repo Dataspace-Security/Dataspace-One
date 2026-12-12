@@ -981,6 +981,7 @@ export function PolicyEditor({
           enabled={state.enabled}
           canChange={busy === undefined}
           onMoved={(next) => setStage(next)}
+          compact
         />
       ) : null}
 

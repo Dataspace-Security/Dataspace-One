@@ -55,6 +55,7 @@ export function WhereItStands({
   canChange,
   onMoved,
   windowDays = 7,
+  compact = false,
 }: {
   policyId: string;
   name: string;
@@ -65,6 +66,8 @@ export function WhereItStands({
   canChange: boolean;
   onMoved?: (stage: PolicyStage) => void;
   windowDays?: number;
+  /** One slim row, for the editor, where the form is the point. */
+  compact?: boolean;
 }) {
   const goal = goalOf(document.action?.verdict);
   const state = stateOf(stage, enabled);
@@ -114,15 +117,23 @@ export function WhereItStands({
     <section
       aria-label="Where it stands"
       data-slot="where-it-stands"
-      className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-4 shadow-sm"
+      className={`flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card shadow-sm ${compact ? "p-2.5" : "p-4"}`}
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-col gap-1">
-          <h2 className="m-0 text-[13px] font-semibold">Where it stands</h2>
+          <h2 className={compact ? "sr-only" : "m-0 text-[13px] font-semibold"}>
+            Where it stands
+          </h2>
           <StateTrack state={state} goal={goal} labelled />
-          <p className="m-0 text-[12px] text-muted-foreground">
-            Goal: {GOAL_INFO[goal].label}. {GOAL_INFO[goal].short}
-          </p>
+          {compact ? (
+            <p className="m-0 text-[12px] text-muted-foreground">
+              Goal: {GOAL_INFO[goal].label}
+            </p>
+          ) : (
+            <p className="m-0 text-[12px] text-muted-foreground">
+              Goal: {GOAL_INFO[goal].label}. {GOAL_INFO[goal].short}
+            </p>
+          )}
         </div>
         {canChange && next && target ? (
           <div className="flex items-center gap-2">

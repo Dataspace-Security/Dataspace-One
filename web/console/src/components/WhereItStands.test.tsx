@@ -116,4 +116,12 @@ describe("WhereItStands", () => {
     rerender(<WhereItStands {...props} canChange={false} />);
     expect(screen.queryByRole("button", { name: /Move to/ })).toBeNull();
   });
+
+  it("keeps the move in the compact form, with the heading for screen readers only", () => {
+    render(<WhereItStands {...props} compact />);
+    expect(screen.getByRole("button", { name: /Move to/ })).toBeTruthy();
+    expect(
+      screen.getByRole("heading", { name: "Where it stands" }).className,
+    ).toContain("sr-only");
+  });
 });

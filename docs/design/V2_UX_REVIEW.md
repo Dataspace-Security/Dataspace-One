@@ -38,7 +38,7 @@ obvious place.
 | X3 | Policy names are truncated ("Aadhaar to removable…") while other columns have spare room. | Open: give Policy a wider minimum. |
 | X4 | The policy page has no way back from Enforcing (only forward). | Open: "Move back to Warning" in the same menu, with the same preview. |
 | X5 | Release detail has two lists called "Health checks at …" and "Checks". | Fixed: the list is now "Check results". |
-| X6 | The editor shows "Where it stands" above the five steps, pushing the first step down. | Open: collapse it into the page header on the edit page. |
+| X6 | The editor shows "Where it stands" above the five steps, pushing the first step down. | Fixed: the editor shows it as one slim row (compact), the policy page keeps the full card. |
 | X7 | The Releases filter row has two segmented controls plus the status tabs; on a narrow window they overlap the New release menu. | Open: move Type into the same control group as Show. |
 | X8 | "Promote to all rings" and "Stop this release" exist only for policy releases. | Open: agent and patch engines need their own calls. |
 
