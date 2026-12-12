@@ -171,7 +171,14 @@ export function Releases({
   const header = (
     <PageHeader
       title="Releases"
-      description="Every policy bundle, patch and agent version moving through the rings, with the same checks and controls."
+      description={
+        <>
+          Every policy, patch and agent version moving through the rings, with
+          the same checks and controls.{" "}
+          <Link to="/rollout">Rollout settings</Link> (window, halt, agent
+          version) · <Link to="/#emergency">Emergency stop</Link>
+        </>
+      }
     />
   );
 

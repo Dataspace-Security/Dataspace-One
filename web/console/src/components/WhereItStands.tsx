@@ -119,7 +119,7 @@ export function WhereItStands({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-col gap-1">
           <h2 className="m-0 text-[13px] font-semibold">Where it stands</h2>
-          <StateTrack state={state} goal={goal} />
+          <StateTrack state={state} goal={goal} labelled />
           <p className="m-0 text-[12px] text-muted-foreground">
             Goal: {GOAL_INFO[goal].label}. {GOAL_INFO[goal].short}
           </p>

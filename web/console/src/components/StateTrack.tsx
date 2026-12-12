@@ -19,11 +19,14 @@ export function StateTrack({
   state,
   goal,
   showLabel = true,
+  labelled = false,
   className,
 }: {
   state: PolicyState;
   goal: PolicyGoal;
   showLabel?: boolean;
+  /** Name every step under its bar (the policy page's stepper). */
+  labelled?: boolean;
   className?: string;
 }) {
   // Off is the track's starting point, not a step on it.
@@ -39,6 +42,44 @@ export function StateTrack({
   const summary = `${STATE_INFO[state].label}. Goal: ${GOAL_INFO[goal].label}.${
     next ? ` Next: ${STATE_INFO[next].label}.` : ""
   }`;
+  if (labelled)
+    return (
+      <span
+        className={cn("inline-flex items-start gap-3", className)}
+        role="img"
+        aria-label={summary}
+        title={STATE_INFO[state].short}
+        data-slot="state-track"
+        data-state={state}
+      >
+        {steps.map((s, i) => (
+          <span
+            key={s}
+            data-step={s}
+            data-reached={i <= at ? "true" : "false"}
+            aria-hidden="true"
+            className="flex w-20 flex-col gap-1"
+          >
+            <span
+              className={cn(
+                "h-1.5 rounded-full",
+                i <= at ? "bg-primary" : "bg-muted",
+              )}
+            />
+            <span
+              className={cn(
+                "text-[12px]",
+                i === at
+                  ? "font-medium text-foreground"
+                  : "text-muted-foreground",
+              )}
+            >
+              {STATE_INFO[s].label}
+            </span>
+          </span>
+        ))}
+      </span>
+    );
   return (
     <span
       className={cn("inline-flex items-center gap-2", className)}
