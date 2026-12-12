@@ -154,6 +154,21 @@ was. 29 is open.
 
 This is mostly moving existing components; no server change is expected.
 
+### Suggestions
+
+1. Keep Releases and Settings › Rollout as the only two places: Releases for
+   what is moving, Settings › Rollout for how things move. Add nothing that
+   brings back a third.
+2. Show agent and patch health checks too (27 is policy-only). Until the
+   engines report per-ring health, show "Installed / failed / not back" from
+   the data they already have, so all three types look the same.
+3. Fix the open review findings on "Release a patch": the Servers preset's
+   settings stick after switching presets, and the Servers preset disables
+   Release without saying a maintenance window is needed.
+4. Do 29 (tests) and the missing end-to-end flows in item 23 before turning
+   `FULL_CHECKS` back on, so the slow suite covers the new screens.
+5. Keep the mockup as the reference: change the mock first, then the code.
+
 The mockup (`mockups/simple-policy-rollout.html`, Releases) shows 25–28: the
 header says it replaces the Publish & rollout tab, and no Rollout screen is
 left apart from Settings › Rollout (rings, presets, windows, approvals).
