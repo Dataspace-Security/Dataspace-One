@@ -138,7 +138,7 @@ describe("the three-step editor", () => {
     render(
       <MemoryRouter>
         <PolicyEditor
-          initial={templateState()}
+          initial={{ ...templateState(), evalOrder: 100 }}
           onSaved={() => {}}
           onCancel={() => {}}
         />
@@ -155,11 +155,14 @@ describe("the three-step editor", () => {
     expect(open(/^Destination/)).toBe(false);
     goTo(/Who it applies to/);
     expect(open(/More targeting/)).toBe(false);
+    goTo(/Review & save/);
+    expect(open(/Evaluation order/)).toBe(false);
     cleanup();
     const used = templateState();
     used.destinationDomains = ["drive.google.com"];
     used.dataset = "customers";
     used.deviceOS = ["windows"];
+    used.evalOrder = 40;
     render(
       <MemoryRouter>
         <PolicyEditor initial={used} onSaved={() => {}} onCancel={() => {}} />
@@ -170,6 +173,8 @@ describe("the three-step editor", () => {
     expect(open(/^Destination/)).toBe(true);
     goTo(/Who it applies to/);
     expect(open(/More targeting/)).toBe(true);
+    goTo(/Review & save/);
+    expect(open(/Evaluation order/)).toBe(true);
   });
 
   it("creates in Simulate: the rule keeps its block verdict and the stage holds it", async () => {

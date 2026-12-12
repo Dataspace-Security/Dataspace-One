@@ -2223,6 +2223,7 @@ function ReviewStep({
   mode: Mode;
 }) {
   const blocking = state.verdict === "block" || state.verdict === "quarantine";
+  const [showOrder, setShowOrder] = useState(state.evalOrder !== 100);
   return (
     <>
       <StepCard
@@ -2274,6 +2275,21 @@ function ReviewStep({
               ]}
             />
           </div>
+        </div>
+        <MoreDetails
+          open={showOrder}
+          onToggle={setShowOrder}
+          summary={
+            <>
+              Evaluation order
+              <span className="font-normal text-foreground-secondary">
+                {state.evalOrder !== 100
+                  ? ` · ${state.evalOrder}`
+                  : " · only breaks a tie between equal verdicts"}
+              </span>
+            </>
+          }
+        >
           <div className={FIELD}>
             <label htmlFor="porder" className={LABEL}>
               Evaluation order
@@ -2286,7 +2302,7 @@ function ReviewStep({
               onChange={(e) => set("evalOrder", Number(e.target.value))}
             />
           </div>
-        </div>
+        </MoreDetails>
       </StepCard>
 
       <StepCard title="Bundle">
