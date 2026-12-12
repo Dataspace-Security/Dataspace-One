@@ -126,6 +126,16 @@ func (l *Loop) baseDetectorsFor(b policy.Bundle) *detection.Registry {
 	}
 
 	set := &contentSet{token: key, reg: l.detect}
+	// Compute a stable, compact token for the verdict cache key once per
+	// detector-set build. The full content string is up to 5 MB; a SHA-256
+	// hex digest is 64 bytes and changes whenever the pack or the tenant's
+	// detectors change, which is exactly the invalidation the cache needs.
+	if b.Content != "" {
+		h := sha256.Sum256([]byte(b.Content))
+		l.setContentPackToken(hex.EncodeToString(h[:]))
+	} else {
+		l.setContentPackToken("")
+	}
 	var ext detection.Extension
 	if b.Content != "" {
 		if pack, err := l.parsePack(b.Content); err == nil {

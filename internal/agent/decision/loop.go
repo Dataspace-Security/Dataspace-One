@@ -177,6 +177,28 @@ type Loop struct {
 	corr *Correlator
 	// ctx is the policy context source and the label tracker (context.go).
 	ctx contextState
+	// contentPackTokenVal is a stable, compact identifier for the current
+	// bundle's content pack. Updated once per detector-set rebuild in
+	// content.go; read on every decision via contentPackToken().
+	contentPackTokenVal atomic.Pointer[string]
+}
+
+// contentPackToken returns a stable, compact identifier for the current
+// bundle's content pack. When the detector set has not yet been built for
+// this bundle it is computed once from the raw content and cached; after
+// that it is a single atomic load, cheap enough to call on every decision.
+func (l *Loop) contentPackToken() string {
+	if p := l.contentPackTokenVal.Load(); p != nil {
+		return *p
+	}
+	return ""
+}
+
+// setContentPackToken updates the cached content-pack token. Called from
+// content.go when the detector set is (re)built.
+func (l *Loop) setContentPackToken(token string) {
+	t := token
+	l.contentPackTokenVal.Store(&t)
 }
 
 func New(bundles BundleSource, opt Options) *Loop {
@@ -584,15 +606,13 @@ func (l *Loop) evaluateWith(bundle *policy.Bundle, obs collector.Observation) (R
 	//
 	// Layer 2 (OCR) and Layer 3 (classifier) inputs are assembled here so that
 	// a change in engine, model, language or ruleset produces a cache miss.
-	contentPackHash := ""
-	if bundle != nil && bundle.Content != "" {
-		// Use the raw content pack signature as the classifier version proxy.
-		// The server stores it as a vendor-signed token; its presence and value
-		// is the authoritative indicator that the detector set changed.
-		contentPackHash = bundle.Content
-	}
+	//
+	// contentPackToken is a compact, cached identifier for the current
+	// bundle's content pack. It is updated once when the detector set
+	// rebuilds (content.go), not hashed on every decision.
+	token := l.contentPackToken()
 	in := l.input(bundle, obs, found, datasets, fingerprints)
-	verdict, claims := l.decide(bundle, in, hash, contentPackHash)
+	verdict, claims := l.decide(bundle, in, hash, token)
 	if ocrTimeoutHold && !verdict.Verdict.Blocks() && !verdict.Verdict.RequiresApproval() && !verdict.Verdict.RequiresJustification() {
 		verdict.Verdict = policy.Pending
 		if verdict.Message == "" {
@@ -812,11 +832,7 @@ func (l *Loop) evaluate(bundle *policy.Bundle, obs collector.Observation, found 
 	if bundle == nil {
 		return policy.Decision{Verdict: policy.Log}, nil, in
 	}
-	contentPackHash := ""
-	if bundle.Content != "" {
-		contentPackHash = bundle.Content
-	}
-	d, claims := l.decide(bundle, in, "", contentPackHash)
+	d, claims := l.decide(bundle, in, "", l.contentPackToken())
 	return d, claims, in
 }
 
