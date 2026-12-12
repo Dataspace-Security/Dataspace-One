@@ -26,16 +26,19 @@ has to come from the download itself.
 
 **Windows: `DSSOneSetup.exe`** (`cmd/dssone-setup`).
 - A GUI program with the MSI inside it.
-- The server stamps the code into each download, at the end of the
-  Authenticode certificate table, whose sizes it updates
-  (`installtag.Stamp`). The signature stays valid, the way browsers' tagged
-  installers work.
+- The server serves the signed setup byte for byte, named with the code, so
+  every customer gets the same file. A file that differs for every download
+  has no reputation, and antivirus products (Trend Micro's among them)
+  blocked it as an unknown executable. With `?embed=1` it stamps the code
+  into the file instead, at the end of the Authenticode certificate table,
+  whose sizes it updates (`installtag.Stamp`); the signature stays valid.
 - Double-click → the Windows administrator prompt → "Install the DSS ONE agent
   on this computer?", naming the organisation's server → Windows Installer's
   own progress bar (`msiexec /passive` with `TOKEN=`) → a success or failure
   message, with the agent's reason when it has one.
-- Without a stamp, the setup reads the code from the Zone.Identifier stream
-  Windows writes on downloads, or from the file name.
+- The setup reads the code from a stamp if there is one, then from the
+  Zone.Identifier stream Windows writes on downloads (it records the link),
+  then from the file name.
 
 **Linux: `.deb` and `.rpm`.**
 - The server adds the code to a `.deb`'s contents as
