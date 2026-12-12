@@ -119,35 +119,39 @@ describe("Releases page", () => {
     const act = vi.spyOn(fr, "releaseAction").mockResolvedValue({});
     show();
     await screen.findByText("Agent 2.4.1", { selector: "a" });
-    fireEvent.click(screen.getByRole("button", { name: "Pause" }));
+    // One next step on the row; the rest are under More.
+    fireEvent.click(screen.getByRole("button", { name: "Promote" }));
     fireEvent.change(screen.getByRole("textbox"), {
       target: { value: "disk alerts" },
     });
-    fireEvent.click(screen.getAllByRole("button", { name: "Pause" }).at(0)!);
+    fireEvent.click(screen.getAllByRole("button", { name: "Promote" }).at(0)!);
     await waitFor(() =>
       expect(act).toHaveBeenCalledWith(
         expect.objectContaining({ id: "2", type: "agent" }),
-        "pause",
+        "promote",
         "disk alerts",
       ),
     );
   });
 
-  it("views releases as Security (policy) or IT (agent, patch)", async () => {
+  it("starts on the person's role and remembers their choice", async () => {
+    localStorage.clear();
     vi.spyOn(fr, "fleetReleases").mockResolvedValue(sample);
+    vi.spyOn(api, "session").mockResolvedValue({ role: "analyst" } as never);
     show();
     await screen.findByText("Policy bundle v14", { selector: "a" });
-    fireEvent.click(screen.getByRole("tab", { name: "IT" }));
-    expect(
-      screen.queryByText("Policy bundle v14", { selector: "a" }),
-    ).toBeNull();
-    fireEvent.click(screen.getByRole("tab", { name: "Security" }));
-    expect(
-      screen.getByText("Policy bundle v14", { selector: "a" }),
-    ).toBeTruthy();
+    // An analyst starts on Policy.
+    await waitFor(() =>
+      expect(screen.queryByText("Agent 2.4.1", { selector: "a" })).toBeNull(),
+    );
+    fireEvent.click(screen.getByRole("tab", { name: "Agent" }));
+    expect(screen.getByText("Agent 2.4.1", { selector: "a" })).toBeTruthy();
+    expect(localStorage.getItem("releases.type")).toBe("agent");
+    localStorage.clear();
   });
 
-  it("opens the promotion window and an agent update from the header", async () => {
+  it("links the window to Settings › Rollout and starts every release type from New release", async () => {
+    localStorage.clear();
     vi.spyOn(fr, "fleetReleases").mockResolvedValue(sample);
     vi.spyOn(api, "session").mockResolvedValue({ role: "admin" } as never);
     vi.spyOn(api, "rolloutWindow").mockResolvedValue({
@@ -159,18 +163,13 @@ describe("Releases page", () => {
       open_now: true,
     });
     show();
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Window open · no freeze" }),
-    );
-    expect(
-      await screen.findByText("Promotion window and freezes"),
-    ).toBeTruthy();
-    fireEvent.keyDown(document.activeElement ?? document.body, {
-      key: "Escape",
+    const link = await screen.findByRole("link", {
+      name: "Window open · no freeze",
     });
-    expect(
-      screen.getByRole("button", { name: "New agent update" }),
-    ).toBeTruthy();
+    expect(link.getAttribute("href")).toBe(
+      "/settings/rollout#promotion-window",
+    );
+    expect(screen.getByRole("button", { name: "New release" })).toBeTruthy();
   });
 
   it("says so when there are none", async () => {

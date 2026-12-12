@@ -172,7 +172,7 @@ The mockup (`mockups/simple-policy-rollout.html`, Releases) shows 25–28: the
 header says it replaces the Publish & rollout tab, and no Rollout screen is
 left apart from Settings › Rollout (rings, presets, windows, approvals).
 
-## Phase 8: Simple for the user, nothing lost (proposed)
+## Phase 8: Simple for the user, nothing lost (30–38 built)
 
 Phase 7 removed the Publish & rollout page under v2, but some of what it
 could do has no home yet. Simple must mean fewer places and fewer choices,
@@ -250,3 +250,14 @@ Items 1 and 4 first (low risk, a quick visible win). Then Phase 4. Then
 ## Not changed by this proposal
 
 Device control, Data types, Remote sessions, Compliance and Audit log.
+
+Status (12 December 2026): 30–33 are on release detail (Promote anyway,
+Promote to all rings and Stop this release for policy releases, each with a
+reason; a ring card lists its devices not on the release; soak time left;
+Installed / failed / not back for agent and patch). 34–38 are on Releases:
+the window button links to Settings › Rollout; a New release menu (Policy
+change, Patch, Agent update); "View as" is gone and Type starts from the
+role and is remembered; each row has one next step with the rest under
+More; release detail runs what is happening, rings, health, what changed,
+history. Promote to all rings and Stop are policy-only for now: the agent
+and patch engines have their own pages for them.

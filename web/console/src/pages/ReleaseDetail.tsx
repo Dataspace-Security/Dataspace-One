@@ -639,21 +639,6 @@ export function ReleaseDetail({
             })()}
           </div>
         ) : null}
-        {changes.data?.contents_recorded && changes.data.changes.length ? (
-          <div className="mb-3" aria-label="What changed">
-            <h3 className="mb-1 text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">
-              What changed
-            </h3>
-            <ul className="m-0 list-none p-0 text-[13px]">
-              {changes.data.changes.map((c) => (
-                <li key={`${c.kind}:${c.id}`} className="py-0.5">
-                  <span className="capitalize">{c.change}</span> · {c.name}
-                  {c.summary ? ` — ${c.summary}` : ""}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
         <dl className="grid grid-cols-[88px_1fr] gap-x-3 gap-y-1 text-[13px]">
           <dt className="text-muted-foreground">Preset</dt>
           <dd className="m-0 capitalize">{r.preset}</dd>
@@ -692,6 +677,21 @@ export function ReleaseDetail({
           No checks recorded yet.
         </p>
       )}
+      {changes.data?.contents_recorded && changes.data.changes.length ? (
+        <div className="mb-6" aria-label="What changed">
+          <h3 className="mb-1 text-[12px] font-semibold uppercase tracking-wide text-muted-foreground">
+            What changed
+          </h3>
+          <ul className="m-0 list-none p-0 text-[13px]">
+            {changes.data.changes.map((c) => (
+              <li key={`${c.kind}:${c.id}`} className="py-0.5">
+                <span className="capitalize">{c.change}</span> · {c.name}
+                {c.summary ? ` — ${c.summary}` : ""}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <div className="mb-2 flex items-center justify-between">
         <h2 className="m-0 text-[14px] font-semibold">History</h2>
         <Button type="button" size="sm" variant="outline" onClick={exportAudit}>

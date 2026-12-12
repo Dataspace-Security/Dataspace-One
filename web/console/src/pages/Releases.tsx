@@ -1,9 +1,13 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { Square } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { api } from "../lib/api";
-import { windowSummary } from "../lib/stages";
-import { WindowForm } from "./Rollout";
 import {
   EmergencyStopNotices,
   ENGAGE_HINT,
@@ -73,14 +77,19 @@ const SHOW: Record<Show, (r: FleetRelease) => boolean> = {
   done: (r) => r.status === "complete" || r.status === "stopped",
 };
 
-/** "View as": the release types each role cares about. Security owns policy
- *  changes; IT owns agent updates and patches. */
-type View = "everything" | "security" | "it";
-const VIEW: Record<View, (r: FleetRelease) => boolean> = {
-  everything: () => true,
-  security: (r) => r.type === "policy",
-  it: (r) => r.type === "agent" || r.type === "patch",
-};
+const TYPE_KEY = "releases.type";
+/** The type a person starts on: their last choice, else by role (an analyst
+ *  works on policy changes; everyone else sees every type). */
+function initialType(role?: string): ReleaseType | "all" {
+  try {
+    const saved = localStorage.getItem(TYPE_KEY);
+    if (saved === "all" || TYPES.includes(saved as ReleaseType))
+      return saved as ReleaseType | "all";
+  } catch {
+    /* storage unavailable */
+  }
+  return role === "analyst" ? "policy" : "all";
+}
 
 /** One segment per ring: done (green), where it is now (blue while moving,
  *  orange when held or paused), still to come (dim). */
@@ -135,6 +144,51 @@ function RingBar({ r, rings }: { r: FleetRelease; rings: string[] }) {
   );
 }
 
+/** One clear next step per row (Resume when paused, else Promote); the
+ *  rest sit in a More menu. */
+const NEXT_STEP: ReleaseAction[] = ["resume", "promote", "pause", "rollback"];
+function RowActions({
+  release,
+  onAct,
+}: {
+  release: FleetRelease;
+  onAct: (a: ReleaseAction) => void;
+}) {
+  const all = release.actions ?? [];
+  const first = NEXT_STEP.find((a) => all.includes(a)) ?? all[0]!;
+  const rest = all.filter((a) => a !== first);
+  return (
+    <span className="mt-1.5 inline-flex flex-wrap items-center gap-1">
+      <Button
+        type="button"
+        size="sm"
+        variant={
+          first === "resume" || first === "promote" ? "default" : "outline"
+        }
+        onClick={() => onAct(first)}
+      >
+        {ACTION_LABEL[first]}
+      </Button>
+      {rest.length > 0 ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button type="button" size="sm" variant="outline">
+              More
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end">
+            {rest.map((a) => (
+              <DropdownMenuItem key={a} onSelect={() => onAct(a)}>
+                {ACTION_LABEL[a]}
+              </DropdownMenuItem>
+            ))}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : null}
+    </span>
+  );
+}
+
 function nextText(r: FleetRelease): string {
   switch (r.status) {
     case "held":
@@ -160,9 +214,8 @@ export function Releases({
 }: {
   onUnauthenticated: () => void;
 }) {
-  const [type, setType] = useState<ReleaseType | "all">("all");
+  const [pickedType, setType] = useState<ReleaseType | "all" | undefined>();
   const [show, setShow] = useState<Show>("all");
-  const [view, setView] = useState<View>("everything");
   const [pending, setPending] = useState<
     { release: FleetRelease; action: ReleaseAction } | undefined
   >();
@@ -173,14 +226,13 @@ export function Releases({
     onUnauthenticated,
   });
 
+  const session = useAsync(() => api.session(), [], { onUnauthenticated });
+  const type = pickedType ?? initialType(session.data?.role);
   const all = useMemo(() => data.data?.releases ?? [], [data.data]);
   const shown = useMemo(
     () =>
-      all.filter(
-        (r) =>
-          (type === "all" || r.type === type) && VIEW[view](r) && SHOW[show](r),
-      ),
-    [all, type, show, view],
+      all.filter((r) => (type === "all" || r.type === type) && SHOW[show](r)),
+    [all, type, show],
   );
   const attention = needsAttention(all);
 
@@ -200,11 +252,9 @@ export function Releases({
   };
 
   const win = useAsync(() => api.rolloutWindow(), [], { onUnauthenticated });
-  const session = useAsync(() => api.session(), [], { onUnauthenticated });
   const stop = useEmergencyStop({ onUnauthenticated });
   const isAdmin =
     session.data?.role === "owner" || session.data?.role === "admin";
-  const [windowOpen, setWindowOpen] = useState(false);
   const [agentOpen, setAgentOpen] = useState(false);
   const w = win.data;
   const frozen = !!w?.freeze_until && new Date(w.freeze_until) > new Date();
@@ -225,23 +275,32 @@ export function Releases({
       actions={
         <>
           <Button
-            type="button"
             variant="ghost"
             size="sm"
-            onClick={() => setWindowOpen(true)}
-            title="Promotion window and freezes"
+            asChild
+            title="Promotion window and freezes: change them in Settings › Rollout"
           >
-            {windowLabel}
+            <Link to="/settings/rollout#promotion-window">{windowLabel}</Link>
           </Button>
           {isAdmin ? (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setAgentOpen(true)}
-            >
-              New agent update
-            </Button>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" variant="outline" size="sm">
+                  New release
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem asChild>
+                  <Link to="/policies">Policy change</Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem asChild>
+                  <Link to="/patches/deployments">Patch</Link>
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setAgentOpen(true)}>
+                  Agent update
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           ) : null}
           {isAdmin && stop.data && !stop.data.disabled ? (
             <Hint text={ENGAGE_HINT}>
@@ -278,33 +337,6 @@ export function Releases({
       </DialogContent>
     </Dialog>
   );
-  const windowDialog = (
-    <Dialog open={windowOpen} onOpenChange={setWindowOpen}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Promotion window and freezes</DialogTitle>
-          <DialogDescription>
-            {w ? windowSummary(w) : "Loading…"}
-            {frozen && w?.freeze_until
-              ? ` Frozen until ${absoluteTime(w.freeze_until)}${w.freeze_reason ? `: ${w.freeze_reason}` : ""}.`
-              : ""}{" "}
-            A freeze stops every release type from widening. Emergency releases
-            ignore the window.
-          </DialogDescription>
-        </DialogHeader>
-        {w && isAdmin ? (
-          <WindowForm
-            initial={w}
-            onCancel={() => setWindowOpen(false)}
-            onSaved={() => {
-              setWindowOpen(false);
-              win.reload();
-            }}
-          />
-        ) : null}
-      </DialogContent>
-    </Dialog>
-  );
 
   if (data.loading && !data.data)
     return (
@@ -325,7 +357,6 @@ export function Releases({
   return (
     <>
       {header}
-      {windowDialog}
       {agentDialog}
       <EmergencyStopNotices isAdmin={isAdmin} control={stop} />
       {attention > 0 ? (
@@ -373,22 +404,18 @@ export function Releases({
             { value: "done", label: "Done" },
           ]}
         />
-        <Segmented<View>
-          kind="tabs"
-          label="View as"
-          value={view}
-          onChange={setView}
-          options={[
-            { value: "security", label: "Security" },
-            { value: "it", label: "IT" },
-            { value: "everything", label: "Everything" },
-          ]}
-        />
         <Segmented<ReleaseType | "all">
           kind="tabs"
           label="Type"
           value={type}
-          onChange={setType}
+          onChange={(v) => {
+            setType(v);
+            try {
+              localStorage.setItem(TYPE_KEY, v);
+            } catch {
+              /* storage unavailable */
+            }
+          }}
           options={[
             { value: "all", label: "All" },
             ...TYPES.map((t) => ({ value: t, label: TYPE_PILL[t] })),
@@ -473,21 +500,10 @@ export function Releases({
                       {nextText(r)}
                     </div>
                     {(r.actions ?? []).length > 0 ? (
-                      <span className="mt-1.5 inline-flex flex-wrap gap-1">
-                        {(r.actions ?? []).map((a) => (
-                          <Button
-                            key={a}
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            onClick={() =>
-                              setPending({ release: r, action: a })
-                            }
-                          >
-                            {ACTION_LABEL[a]}
-                          </Button>
-                        ))}
-                      </span>
+                      <RowActions
+                        release={r}
+                        onAct={(action) => setPending({ release: r, action })}
+                      />
                     ) : null}
                   </td>
                 </tr>
