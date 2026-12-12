@@ -287,6 +287,7 @@
     <button class="nav" data-go="home"><svg class="i"><use href="#i-grid"/></svg>Overview</button>
     <button class="nav" data-go="releases"><svg class="i"><use href="#i-rocket"/></svg>Releases<span class="cnt w" id="nav-rel">1</span></button>
     <div class="glabel">Investigate</div>
+    <button class="nav" data-go="activity"><svg class="i"><use href="#i-pulse"/></svg>All activity</button>
     <button class="nav" data-go="incidents"><svg class="i"><use href="#i-shield"/></svg>Incidents<span class="cnt">3</span></button>
     <button class="nav" data-go="events"><svg class="i"><use href="#i-pulse"/></svg>Events</button>
     <button class="nav" data-go="requests"><svg class="i"><use href="#i-user"/></svg>Requests<span class="cnt w" id="nav-req">5</span></button>
@@ -498,8 +499,8 @@
   <!-- ================= RELEASES ================= -->
   <section id="v-releases" class="hidden">
     <div class="head">
-      <div><h1>Releases</h1><p class="sub">Every policy bundle, patch and agent version moving through the rings, with the same checks and controls.</p></div>
-      <div class="row"><span class="faint" id="win-state" style="white-space:nowrap">Window open · no freeze</span><button class="btn danger" id="estop">Emergency stop</button></div>
+      <div><h1>Releases</h1><p class="sub">Every policy bundle, patch and agent version moving through the rings, with the same checks and controls. Replaces the Publish &amp; rollout tab <span class="chgtag">CHANGED</span></p></div>
+      <div class="row"><button class="btn sm ghost" id="win-state" style="white-space:nowrap" title="Promotion window and freezes">Window open · no freeze <span class="chgtag">CHANGED</span></button><button class="btn" id="new-agent">New agent update <span class="newtag">NEW</span></button><button class="btn danger" id="estop">Emergency stop</button></div>
     </div>
     <div class="filters"><span class="faint">View as</span><div class="seg" id="role"></div><span style="flex:1"></span><div class="seg" id="type-filter"></div></div>
     <div class="tbl" style="margin-bottom:16px">
@@ -661,18 +662,28 @@
 
   <!-- ================= ALL ACTIVITY ================= -->
   <section id="v-activity" class="hidden">
-    <div class="head"><div><h1>All activity</h1><p class="sub">Every operation the agents checked, flagged or not. Metadata only: file contents, clipboard text and prompts never leave the device.</p></div><button class="btn" data-go="events">Events →</button></div>
+    <div class="head"><div><h1>All activity <span class="chgtag">CHANGED</span></h1><p class="sub">Every operation the agents checked, flagged or not, and the people behind it. Metadata only: file contents, clipboard text and prompts never leave the device. First tab under Investigate.</p></div><button class="btn" data-go="events">Events →</button></div>
+    <div class="filters"><div class="seg" id="act-view"><button class="on" data-av="all">Everything</button><button data-av="people">People &amp; risk <span class="chgtag">CHANGED</span></button></div><span id="act-dev"></span><span style="flex:1"></span><span class="faint">Insider risk moved here as People &amp; risk; its old link opens this tab.</span></div>
+    <div id="act-people" class="hidden"><div class="card"><h2>People by risk <span class="faint" style="font-weight:400;font-size:13px">· last 30 days</span></h2>
+      <div class="tbl"><table><thead><tr><th>Person</th><th>Risk</th><th>Why</th><th>Events</th><th>Devices</th><th></th></tr></thead><tbody>
+        <tr><td><b>Rohit Mehra</b> <span class="faint">Finance</span></td><td><span class="chip c-bad">82 · High</span></td><td>Aadhaar to AI prompts ×3, bank statements to USB</td><td>14</td><td>FIN-LT-0412</td><td><a href="#" data-act-dev="FIN-LT-0412">Timeline →</a></td></tr>
+        <tr><td><b>Arjun Rao</b> <span class="faint">Engineering</span></td><td><span class="chip c-warn">61 · Medium</span></td><td>Cloud keys in code pushes</td><td>6</td><td>ENG-LT-0230</td><td><a href="#" data-act-dev="ENG-LT-0230">Timeline →</a></td></tr>
+        <tr><td><b>Neha Kapoor</b> <span class="faint">Ops</span></td><td><span class="chip c-warn">58 · Medium</span></td><td>Bulk copy to removable drive after notice period started</td><td>5</td><td>OPS-DT-0091</td><td><a href="#" data-act-dev="OPS-DT-0091">Timeline →</a></td></tr>
+        <tr><td><b>Sanjay Verma</b> <span class="faint">Sales</span></td><td><span class="chip c-neu">44 · Low</span></td><td>Forecast to personal email, justified</td><td>2</td><td>SAL-LT-0144</td><td><a href="#" data-act-dev="SAL-LT-0144">Timeline →</a></td></tr>
+      </tbody></table></div><p class="note">Visible to owners, admins, analysts and auditors. Names can be pseudonymised in Settings.</p></div></div>
+    <div id="act-all">
     <div class="card"><h2>Activity per day</h2><p class="faint" style="margin-top:-6px">Every operation the agent checked on your devices, flagged or not, by UTC day. Pick a day to see its records.</p>
       <div class="tbl"><table><thead><tr><th>Day (UTC)</th><th>Checked</th><th>Became events</th><th>Not inspected</th><th>Channels</th></tr></thead><tbody id="act-days"></tbody></table></div></div>
     <div class="card" style="margin-top:14px"><div class="row between"><h2 style="margin:0">Activity records · <span id="act-day">2026-12-11</span></h2><div class="row"><button class="btn sm ghost">‹</button><input class="txt" style="width:140px" value="2026-12-11"><button class="btn sm ghost">›</button><button class="btn sm ghost">Refresh</button></div></div>
       <div class="filters" style="margin-top:10px"><div class="seg"><button class="on">Everything</button><button>Flagged (matched or became an event)</button><button>Not flagged</button></div><button class="facet">Channel</button><button class="facet">Outcome</button><div class="fbox">Path, user, process, detector…</div></div>
       <div class="tbl"><table><thead><tr><th>Time</th><th>Device</th><th>Channel</th><th style="width:32%">What</th><th>User</th><th>Found</th><th>Outcome</th></tr></thead><tbody>
-        <tr><td>20:27:19</td><td>FIN-LT-0412</td><td>AI prompt</td><td>chatgpt.com <span class="faint">chrome.exe</span></td><td>rohit.mehra</td><td>Aadhaar ×5</td><td>Blocked · <a href="#" data-go="incident">Open event</a></td></tr>
-        <tr><td>20:26:02</td><td>FIN-LT-0412</td><td>Clipboard</td><td><span class="faint">excel.exe</span></td><td>rohit.mehra</td><td class="faint">Nothing</td><td>Allowed</td></tr>
-        <tr><td>20:21:44</td><td>ENG-LT-0230</td><td>Code push</td><td>github.com/acme/infra <span class="faint">git</span></td><td>arjun.rao</td><td>Cloud key ×1</td><td>Logged · <a href="#">Open event</a></td></tr>
-        <tr><td>20:19:10</td><td>OPS-DT-0091</td><td>USB</td><td>E:\statement_dec.pdf <span class="faint">explorer.exe</span></td><td>neha.kapoor</td><td class="faint">Not inspected</td><td>Allowed</td></tr></tbody></table>
+        <tr><td>20:27:19</td><td><a href="#" data-act-dev="FIN-LT-0412">FIN-LT-0412</a></td><td>AI prompt</td><td>chatgpt.com <span class="faint">chrome.exe</span></td><td>rohit.mehra</td><td>Aadhaar ×5</td><td>Blocked · <a href="#" data-go="incident">Open event</a></td></tr>
+        <tr><td>20:26:02</td><td><a href="#" data-act-dev="FIN-LT-0412">FIN-LT-0412</a></td><td>Clipboard</td><td><span class="faint">excel.exe</span></td><td>rohit.mehra</td><td class="faint">Nothing</td><td>Allowed</td></tr>
+        <tr><td>20:21:44</td><td><a href="#" data-act-dev="ENG-LT-0230">ENG-LT-0230</a></td><td>Code push</td><td>github.com/acme/infra <span class="faint">git</span></td><td>arjun.rao</td><td>Cloud key ×1</td><td>Logged · <a href="#">Open event</a></td></tr>
+        <tr><td>20:19:10</td><td><a href="#" data-act-dev="OPS-DT-0091">OPS-DT-0091</a></td><td>USB</td><td>E:\statement_dec.pdf <span class="faint">explorer.exe</span></td><td>neha.kapoor</td><td class="faint">Not inspected</td><td>Allowed</td></tr></tbody></table>
         <div class="tfoot"><span>1–4 of 9</span><span style="flex:1"></span><button class="btn sm ghost">Newer</button><button class="btn sm ghost">Older</button></div></div>
-      <p class="note">The same log is the Activity tab on each device page.</p></div>
+      <p class="note">The same log is the Activity tab on each device page. Click a device to see only that agent's activity <span class="newtag">NEW</span>.</p></div>
+    </div>
   </section>
 
   <!-- ================= REQUESTS (merged) ================= -->
@@ -1229,6 +1240,7 @@ function renderDetail() {
       <div><h3>What changed</h3>${r.changes.map((c) => `<div class="row between" style="padding:3px 0"><span>${c}</span><a href="#" class="faint">diff</a></div>`).join("")}
         <div class="kv" style="margin-top:12px;grid-template-columns:90px 1fr"><div>Preset</div><div>${r.preset} · ${r.type === "Policy" ? "30 min per ring" : r.type === "Agent" ? "1 h per ring" : "24 h per ring"}</div><div>Window</div><div>${r.type === "Policy" ? "Any time" : r.type === "Agent" ? "Mon–Thu 09:00–17:00 IST" : "Reboots 22:00–06:00"}</div><div>Who</div><div>${r.approved}</div></div></div>
     </div>
+    ${gatesHtml(r)}
     <details><summary>Every check, ring by ring</summary><div class="tbl" style="margin-top:8px"><table><thead><tr><th>Ring</th><th>Devices</th><th>${mName}</th><th>${s2[0]}</th>${s3 ? `<th>${s3[0]}</th>` : ""}</tr></thead><tbody>
       ${RINGS.map((n, i) => `<tr><td>${n}</td><td>${reachedAt(r, i)} / ${SIZES[i]}</td><td>${live(i) ? mVals[i] : "—"}</td><td>${live(i) ? s2[1][i] : "—"}</td>${s3 ? `<td>${live(i) ? s3[1][i] : "—"}</td>` : ""}</tr>`).join("")}</tbody></table></div></details>
     <div class="row" style="margin-top:12px"><button class="btn sm ghost">History</button><button class="btn sm ghost">Export for audit</button></div>`;
@@ -1248,6 +1260,38 @@ function renderDetail() {
   };
 }
 document.getElementById("estop").onclick = () => toast("Emergency stop asks for a reason, then stops every ring from widening for all three types.");
+
+function gatesHtml(r) {
+  if (r.health === "stopped" || waiting(r)) return "";
+  const cur = Math.min(r.ring, 4);
+  const checks = r.type === "Policy"
+    ? [["Devices applied the bundle", "98% of Canary", true], ["False-positive reports", r.health === "paused" ? "6 vs pause at 2" : "1 vs pause at 2", r.health !== "paused"], ["Overrides", "3 vs pause at 6", true], ["Agent errors after apply", "0", true], ["Soak time", r.health === "paused" ? "stopped at 22 of 30 min" : "18 of 30 min", r.health !== "paused" && false]]
+    : r.type === "Agent" ? [["Devices back after update", "92 of 94", true], ["Crashes", "0", true], ["Heartbeat gap", "under 5 min", true], ["Soak time", "19 of 60 min", false]]
+    : [["Installed", "92% vs widen at 90%", true], ["Failed installs", "9 vs pause at 20%", true], ["Reboots pending", "31 in tonight's window", true], ["Soak time", "1 of 24 h", false]];
+  const gates = RINGS.slice(0, 4).map((n, i) => {
+    const st = r.health === "done" || i < cur ? ["Passed", "c-ok"] : i === cur ? (r.health === "paused" ? ["Held", "c-warn"] : ["Checking", "c-info"]) : ["Not reached", "c-neu"];
+    return `<div class="lane" style="padding:10px"><div class="faint">${n} → ${RINGS[i + 1]}</div><span class="chip ${st[1]}" style="margin-top:4px">${st[0]}</span><div class="faint" style="margin-top:4px;font-size:11px">${r.preset === "Cautious" ? "A person widens" : "Widens on its own"}</div></div>`;
+  }).join("");
+  const impact = r.type === "Policy"
+    ? [["Enforcing the new version", reachedAt(r, 0) + reachedAt(r, 1) + reachedAt(r, 2) + reachedAt(r, 3) + reachedAt(r, 4)], ["Still on v8", 1040 - RINGS.reduce((a, _, i) => a + reachedAt(r, i), 0)], ["Failed to apply", 1], ["Offline, will apply on return", 6]]
+    : [["Updated", RINGS.reduce((a, _, i) => a + reachedAt(r, i), 0)], ["Waiting for their ring", 1040 - RINGS.reduce((a, _, i) => a + reachedAt(r, i), 0)], ["Failed", r.type === "Patch" ? 9 : 2], ["Offline", 6]];
+  return `<div style="margin-top:16px"><h3>Health checks at ${RINGS[cur]} <span class="newtag">NEW</span> <span class="faint" style="text-transform:none;letter-spacing:0;font-weight:400">· was the checklist on Publish &amp; rollout</span></h3>
+    <div class="checks">${checks.map(([t, v, ok]) => `<span>${ok ? icon("ok", "width:14px;height:14px;color:var(--ok-fg);vertical-align:-2px") : r.health === "paused" && !ok ? icon("pause", "width:14px;height:14px;color:var(--warn-fg);vertical-align:-2px") : "⏳"} ${t} <span class="faint">· ${v}</span></span>`).join("")}</div>
+    <h3 style="margin-top:14px">Gates <span class="newtag">NEW</span></h3><div class="lanes" style="grid-template-columns:repeat(4,1fr)">${gates}</div>
+    <h3 style="margin-top:14px">Impact <span class="newtag">NEW</span></h3><div class="tbl"><table><tbody>${impact.map(([k, v]) => `<tr><td>${k}</td><td><b>${v}</b> device${v === 1 ? "" : "s"}</td></tr>`).join("")}</tbody></table></div></div>`;
+}
+document.getElementById("win-state").onclick = () => openSheet("Promotion window and freezes", `<p class="muted">Rings only widen inside the window. A freeze stops every type from widening; Emergency releases still need a second approver.</p>
+  <div class="kv" style="grid-template-columns:120px 1fr"><div>Policies</div><div>Any time</div><div>Agent versions</div><div>Mon–Thu 09:00–17:00 IST</div><div>Patches</div><div>Reboots 22:00–06:00</div></div>
+  <h3 style="margin-top:14px">Freezes</h3><p class="muted">None scheduled. <button class="btn sm" data-go="settings">Add a freeze</button></p><p class="note">Same controls as the old Publish &amp; rollout header. <span class="chgtag">CHANGED</span></p>`);
+document.getElementById("new-agent").onclick = () => openSheet("New agent update", `<div class="card" style="padding:12px"><div class="row between"><div><b>Agent 0.2.28</b> <span class="faint">· signed build, available 11 Dec</span><div class="faint">On your fleet now: 0.2.27 (612), 0.2.26 (428)</div></div><span class="chip c-info">Latest</span></div></div>
+  <h3 style="margin-top:12px">Preset</h3><div class="row wrap"><button class="preset on"><b>Standard</b><br><small>1 h per ring, widens on its own</small></button><button class="preset"><b>Cautious</b><br><small>A person widens every ring</small></button></div>
+  <p class="muted" style="margin-top:10px">Starts at Pilot (20 devices), same rings and pause rules as policies and patches. Windows: Mon–Thu 09:00–17:00 IST.</p>
+  <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn ghost" data-rm="close">Cancel</button><button class="btn primary" id="agent-go">Release to pilot</button></div>`);
+document.getElementById("rm").addEventListener("click", (e) => {
+  if (!e.target.closest("#agent-go")) return;
+  releases.unshift({ type: "Agent", name: "Agent 0.2.28", scope: "All devices", preset: "Standard", ring: 0, health: "ok", next: "Canary in 60 min", changes: ["Faster policy apply", "Smaller activity uploads"], approved: "Released by you" });
+  sel = 0; document.getElementById("rel-modal").classList.remove("on"); renderReleases(); toast("Agent 0.2.28 is rolling out to Pilot.");
+});
 
 // ---------- patch ----------
 const pPresets = [["Standard", "A day in each ring, widens at 90% installed, reboot in window"], ["Cautious", "Same checks, a person widens every ring. Drivers, firmware, major upgrades"], ["Emergency", "No ring waits, same checks, 24 h deadline. Reason and second approver"], ["Servers", "Servers only, one at a time, window required, never auto-reboot"]];
@@ -1310,6 +1354,18 @@ function renderActivity() {
   document.getElementById("act-days").innerHTML = [["2026-12-11", "18,402", "212", "301", "AI prompt 6,120 · Clipboard 5,880 · File write 3,010 · USB 1,402"], ["2026-12-10", "21,977", "248", "355", "AI prompt 7,002 · Clipboard 6,410 · File write 3,994"], ["2026-12-09", "20,331", "231", "290", "Clipboard 6,800 · AI prompt 6,640 · Email 2,120"]]
     .map((r, i) => `<tr class="click ${i === 0 ? "sel" : ""}" data-day="${r[0]}"><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td><td>${r[3]}</td><td class="faint">${r[4]}</td></tr>`).join("");
 }
+let actDev = "";
+document.getElementById("v-activity").addEventListener("click", (e) => {
+  const v = e.target.closest("[data-av]");
+  if (v) { document.querySelectorAll("#act-view button").forEach((b) => b.classList.toggle("on", b === v)); document.getElementById("act-people").classList.toggle("hidden", v.dataset.av !== "people"); document.getElementById("act-all").classList.toggle("hidden", v.dataset.av === "people"); return; }
+  const d = e.target.closest("[data-act-dev]");
+  if (d) { e.preventDefault(); actDev = d.dataset.actDev; document.querySelector('#act-view [data-av="all"]').click(); }
+  if (e.target.closest("#act-clear")) actDev = "";
+  if (d || e.target.closest("#act-clear")) {
+    document.getElementById("act-dev").innerHTML = actDev ? `<span class="chip c-info">Agent: ${actDev}</span> <button class="btn sm ghost" id="act-clear">Show all agents</button>` : "";
+    document.querySelectorAll("#act-all tbody tr").forEach((tr) => { const a = tr.querySelector("[data-act-dev]"); if (a) tr.classList.toggle("hidden", !!actDev && a.dataset.actDev !== actDev); });
+  }
+});
 document.getElementById("act-days").addEventListener("click", (e) => { const t = e.target.closest("[data-day]"); if (t) { document.getElementById("act-day").textContent = t.dataset.day; document.querySelectorAll("#act-days tr").forEach((r) => r.classList.toggle("sel", r === t)); } });
 
 // ---------- requests (merged inbox) ----------
@@ -1341,7 +1397,7 @@ const SECTION = {
   devices: ["Fleet", "Devices"], patch: ["Fleet", "Patches"], settings: ["Settings", "Rollout"], ctx: ["Settings", "Policy context"],
 };
 const TABS = {
-  Investigate: [["Incidents", "incidents"], ["Events", "events"], ["All activity", "activity"], ["Requests", "requests"], ["Insider risk"]],
+  Investigate: [["All activity", "activity"], ["Incidents", "incidents"], ["Events", "events"], ["Requests", "requests"]],
   Protect: [["Policies", "policies"], ["Data types"], ["Destinations"], ["Device control"], ["Adaptive"]],
   Fleet: [["Devices", "devices"], ["Patches", "patch"], ["Remote sessions"]],
   Settings: [["Workspace"], ["People and roles"], ["Rollout", "settings"], ["Approvals"], ["Policy context", "ctx"], ["Integrations"]],

@@ -5,6 +5,41 @@ Mockup: [mockups/simple-policy-rollout.html](mockups/simple-policy-rollout.html)
 something added and **CHANGED** marks something the v2 model changes.
 Everything else matches the live console and must not be lost.
 
+## Status (12 December 2026)
+
+Built and live on main (one.dataspacesecurity.com), behind the v2 flag, which
+is now on by default (`?v2=0` turns it off).
+
+| Item | Status |
+|---|---|
+| 1–4 Goal and State, Policies columns, "Move to X", "Where it stands" | Done |
+| 5 Editor | Done, with one difference: the release note is on the Review & publish sheet (`PolicyPublish.tsx`), since publishing is what creates the release |
+| 6–11 Release record, pending changes with "carry on from the ring", presets, auto-pause, two-person rule, API | Done |
+| 12 Releases page | Done: one table with a per-ring bar (in place of ring lanes), "View as Security / IT / Everything", type and status filters, detail with chart, false-positive reports per ring, checks and history; "Published versions" moved into history |
+| 13 Sidebar badge, release cards on Policies and Patches | Done |
+| 14–16 One Requests inbox, "Open to decide", old-URL redirects | Done |
+| 17–19 Overview additions | Done |
+| 20–21 Incident and Events State | Done |
+| 22 Parity tests | Done |
+| 23 End-to-end tests | Partly: Releases list and detail, and the old-link redirect. **Not built: the release → pause → resume → promote flow, and request-and-decide** |
+| 24 Feature flag | The flag exists, but it went on by default without the one-workspace trial |
+
+Built beyond this plan:
+
+- A read-only policy page (`/policies/<id>`: Overview, Matches, Settings,
+  History); the editor moved to `/policies/<id>/edit`.
+- "Release a patch": the new-deployment form as what, a preset and a
+  deadline, with the other fields under Overrides and a "What will happen"
+  ring panel.
+- All activity is the first Investigate tab, with a People & risk view that
+  replaces the separate Insider risk page (`/insider-risk` redirects there).
+  `?device=<id>` narrows it to one agent ("Show all agents" clears it). The
+  mockup now shows this too. **Gap:** the live sidebar's Investigate group
+  does not list All activity yet (only the section tabs reach it); the
+  mockup shows it first in the sidebar.
+- The Incidents "decisions waiting on you" banner also lists paused or held
+  releases.
+
 ## What already exists
 
 Most of the engine is already built. The work is mostly putting these
@@ -80,6 +115,37 @@ together under one model and changing the screens, not a new engine.
 20. Incident page: show the policy's State on that device, and add a "Move
     policy toward Enforcing" next step.
 21. Events: show the policy's State in the expanded row.
+
+## Phase 7: Fold Publish & rollout into Releases (proposed)
+
+Releases already shows the policy bundle's rings, promote, pause and roll
+back, its history and its published versions, so `/rollout` duplicates most
+of it. Three things live only on `/rollout` and must move first:
+
+25. Releases header: the promotion window and freeze (today's
+    `PromotionWindow` / `WindowForm`) and Emergency stop (`HaltDialog`), as in
+    the mockup: "Window open · no freeze" is a button that opens the windows
+    and freezes, next to Emergency stop.
+26. Releases: a "New agent update" action that opens today's agent version
+    card (start, Paused / Resume), so an update can be started from here.
+    Mockup: version, what the fleet runs now, preset, "Release to pilot";
+    the new release appears at the top of the table.
+27. Release detail, for a policy release: the full per-ring health checklist,
+    gate cards (soak, health and impact holds) and impact table, in place of
+    today's short Checks list. Mockup: "Health checks at <ring>", four gate
+    cards (Pilot → Canary … Broad → General: Passed / Checking / Held / Not
+    reached) and an Impact table, for every type, not only policies.
+28. Then, under v2 only: remove the Publish & rollout tab and redirect
+    `/rollout` to `/releases` (`/rollout?…` deep links to the matching
+    release). With v2 off, `/rollout` stays as it is.
+29. Tests: carry `Rollout.*` parity tests over to Releases; e2e opens the
+    window editor and the agent-update action from Releases.
+
+This is mostly moving existing components; no server change is expected.
+
+The mockup (`mockups/simple-policy-rollout.html`, Releases) shows 25–28: the
+header says it replaces the Publish & rollout tab, and no Rollout screen is
+left apart from Settings › Rollout (rings, presets, windows, approvals).
 
 ## Testing and rollout
 
