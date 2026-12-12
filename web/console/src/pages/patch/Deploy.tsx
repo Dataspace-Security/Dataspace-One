@@ -32,6 +32,13 @@ import {
 import { FLEET_RINGS, patchLiveApi } from "../../lib/patchLive";
 import { useAsync } from "../../lib/useAsync";
 import { cn } from "@/lib/utils";
+import { v2Enabled } from "../../lib/v2flag";
+import {
+  inHours,
+  overridesChanged,
+  presetOf,
+  ReleasePatchForm,
+} from "./ReleasePatch";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -991,13 +998,22 @@ function CreateDeployment({
       );
       if (pkg && name === "") {
         setName(pkg.title + " — " + new Date().toLocaleString());
-        const d = new Date();
-        d.setDate(d.getDate() + 7);
-        setDeadline(d.toISOString().slice(0, 16));
+        // The field holds local time; toISOString would be UTC.
+        setDeadline(inHours(24 * 7));
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialPackageId, approved.data]);
+
+  // v2: picking a package names the deployment after it and sets the
+  // usual 7-day deadline, so the three choices are all it takes.
+  useEffect(() => {
+    if (!v2Enabled() || !packageId) return;
+    const pkg = approved.data?.packages.find((p) => p.package_id === packageId);
+    if (pkg && name === "") setName(`${pkg.title} ${pkg.version}`.trim());
+    if (deadline === "") setDeadline(inHours(24 * 7));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [packageId, approved.data]);
 
   const rings = parseRings(ringsText);
   const rollback = operation === "rollback";
@@ -1057,18 +1073,8 @@ function CreateDeployment({
     }
   };
 
-  return (
-    <form
-      className={`${CARD} flex flex-col gap-3 [&_.field]:mb-0`}
-      onSubmit={(e) => {
-        e.preventDefault();
-        if (ready) void submit();
-      }}
-    >
-      <h2 className="m-0 mb-3 text-[15px] font-semibold tracking-tight">
-        New deployment
-      </h2>
-      {error ? <Notice>{error}</Notice> : null}
+  const packageField = (
+    <>
       <div className="field">
         <label htmlFor="dep-package">Approved package</label>
         <Select value={packageId || undefined} onValueChange={setPackageId}>
@@ -1084,6 +1090,10 @@ function CreateDeployment({
           </SelectContent>
         </Select>
       </div>
+    </>
+  );
+  const detailFields = (
+    <>
       <div className="grid items-start gap-x-4 gap-y-3 sm:grid-cols-2">
         <div className="field">
           <label htmlFor="dep-name">Name</label>
@@ -1315,25 +1325,6 @@ function CreateDeployment({
           </label>
         )}
       </div>
-      {needsJustification ? (
-        <div className="field">
-          <label htmlFor="dep-just">
-            {rollback
-              ? "Justification (required for a rollback)"
-              : "Emergency justification (required)"}
-          </label>
-          <Input
-            id="dep-just"
-            value={justification}
-            onChange={(e) => setJustification(e.target.value)}
-            placeholder={
-              rollback
-                ? "Why is this rollback needed?"
-                : "Why is this emergency?"
-            }
-          />
-        </div>
-      ) : null}
       <div className="field">
         <label
           htmlFor="dep-prereq"
@@ -1441,6 +1432,33 @@ function CreateDeployment({
           </div>
         ))}
       </div>
+    </>
+  );
+  const justificationField = (
+    <>
+      {needsJustification ? (
+        <div className="field">
+          <label htmlFor="dep-just">
+            {rollback
+              ? "Justification (required for a rollback)"
+              : "Emergency justification (required)"}
+          </label>
+          <Input
+            id="dep-just"
+            value={justification}
+            onChange={(e) => setJustification(e.target.value)}
+            placeholder={
+              rollback
+                ? "Why is this rollback needed?"
+                : "Why is this emergency?"
+            }
+          />
+        </div>
+      ) : null}
+    </>
+  );
+  const submitRow = (
+    <>
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={busy || !ready}>
           {busy ? "Creating…" : "Create deployment"}
@@ -1457,6 +1475,76 @@ function CreateDeployment({
           </Button>
         ) : null}
       </div>
+    </>
+  );
+
+  if (v2Enabled())
+    return (
+      <ReleasePatchForm
+        error={error}
+        packageField={packageField}
+        detailFields={detailFields}
+        justificationField={justificationField}
+        pkg={(approved.data?.packages ?? []).find(
+          (p) => p.package_id === packageId,
+        )}
+        preset={presetOf(ringMode, speed, emergency)}
+        onPreset={(next) => {
+          if (next === "servers") {
+            setRingMode("servers");
+            setEmergency(false);
+            setRebootPolicy("in_window");
+            if (maxConcurrent === 0) setMaxConcurrent(1);
+            return;
+          }
+          setRingMode("fleet");
+          setSpeed(next);
+          setEmergency(next === "emergency");
+          // Emergency means a 24 h deadline: bring a later one in.
+          if (
+            next === "emergency" &&
+            (!deadline ||
+              new Date(deadline).getTime() >
+                Date.now() + 24 * 3600_000 + 60_000)
+          )
+            setDeadline(inHours(24));
+        }}
+        deadline={deadline}
+        onDeadline={setDeadline}
+        rebootPolicy={rebootPolicy}
+        changed={overridesChanged({
+          operation: operation !== "install",
+          reboot: rebootPolicy !== "never",
+          window: windowStart !== "" || windowEnd !== "",
+          bandwidth: bandwidth !== 0,
+          deferral: deferStep !== 240 || forcedAdminOnly,
+          "machines at once": maxConcurrent !== 0,
+          "pre-download": preDownload !== undefined,
+          dependencies: prerequisiteId !== "",
+          "health checks": healthChecks.length > 0,
+        })}
+        busy={busy}
+        ready={ready}
+        onSubmit={() => void submit()}
+      />
+    );
+
+  return (
+    <form
+      className={`${CARD} flex flex-col gap-3 [&_.field]:mb-0`}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (ready) void submit();
+      }}
+    >
+      <h2 className="m-0 mb-3 text-[15px] font-semibold tracking-tight">
+        New deployment
+      </h2>
+      {error ? <Notice>{error}</Notice> : null}
+      {packageField}
+      {detailFields}
+      {justificationField}
+      {submitRow}
     </form>
   );
 }
