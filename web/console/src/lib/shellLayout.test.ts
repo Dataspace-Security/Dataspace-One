@@ -94,9 +94,9 @@ describe("leaf crumbs use the design's page names", () => {
       "Devices",
       "Software inventory",
     ]);
-    expect(crumbsFor("/rollout", "Acme")).toEqual([
+    expect(crumbsFor("/settings/rollout", "Acme")).toEqual([
       "Acme",
-      "Policies",
+      "Settings",
       "Rollout",
     ]);
   });

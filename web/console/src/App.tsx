@@ -233,6 +233,10 @@ const DeadLetters = lazyPage(
   () => import("./pages/DeadLetters"),
   "DeadLetters",
 );
+const RolloutSettings = lazyPage(
+  () => import("./pages/RolloutSettings"),
+  "RolloutSettings",
+);
 const RingSizesCard = lazyPage(
   () => import("./pages/RingSizesCard"),
   "RingSizesCard",
@@ -863,8 +867,23 @@ function Shell({
                   <Route
                     path="/rollout"
                     element={
-                      <Rollout
-                        session={session}
+                      v2Enabled() ? (
+                        <Navigate to="/releases" replace />
+                      ) : (
+                        <Rollout
+                          session={session}
+                          onUnauthenticated={onSignedOut}
+                        />
+                      )
+                    }
+                  />
+                  <Route
+                    path="/settings/rollout"
+                    element={
+                      <RolloutSettings
+                        canEdit={
+                          session.role === "owner" || session.role === "admin"
+                        }
                         onUnauthenticated={onSignedOut}
                       />
                     }

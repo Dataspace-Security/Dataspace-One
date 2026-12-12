@@ -24,8 +24,8 @@ import { ConfirmReason } from "../components/ui";
 import { cn } from "../lib/utils";
 
 const ENGINE_PAGE = {
-  policy: "/rollout",
-  agent: "/rollout",
+  policy: "/settings/rollout",
+  agent: "/settings/rollout",
   patch: "/patches",
 };
 

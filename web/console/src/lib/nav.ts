@@ -231,7 +231,11 @@ export const SECTIONS: readonly NavSection[] = [
         icon: FileCog,
         also: ["/bundles", "/policy-templates"],
       },
-      { to: "/rollout", label: "Publish & rollout", icon: Rocket },
+      // v2: Releases replaces Publish & rollout; its settings moved to
+      // Settings > Rollout. With v2 off the old page stays.
+      ...(v2Enabled()
+        ? []
+        : [{ to: "/rollout", label: "Publish & rollout", icon: Rocket }]),
       // v2 release model (flag): every change moving to the fleet.
       ...(v2Enabled()
         ? [{ to: "/releases", label: "Releases", icon: Rocket }]
@@ -475,6 +479,15 @@ export const SECTIONS: readonly NavSection[] = [
         roles: ADMINS,
         group: "Integrations",
         hint: "Clusters, dependencies and rolling patching of servers.",
+      },
+      {
+        // v2: the rules releases follow (moved off Publish & rollout).
+        to: "/settings/rollout",
+        label: "Rollout",
+        icon: Rocket,
+        roles: ADMINS,
+        group: "Integrations",
+        hint: "Ring gates, the promotion window and freezes, and the release channel.",
       },
       {
         // 0415: percentage rollout -- how much of the fleet each ring holds.

@@ -152,7 +152,7 @@ describe("pages", () => {
       titles.indexOf("Data types"),
     );
     expect(pageItems("owner", "rollout")).toHaveLength(1);
-    expect(pageItems("owner", "rollout")[0]!.to).toBe("/rollout");
+    expect(pageItems("owner", "rollout")[0]!.to).toBe("/settings/rollout");
   });
 
   it("shows every page on an empty query", () => {

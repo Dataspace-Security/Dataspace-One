@@ -123,7 +123,7 @@ export function AgentUpdateDialog({
             {scope === "pilot"
               ? `The pilot devices take it first; the rest follow once they stay healthy.`
               : `Every device takes it at its next check-in.`}{" "}
-            <Link to="/rollout#agent-version" onClick={() => close(false)}>
+            <Link to="/releases" onClick={() => close(false)}>
               Follow it on Rollout
             </Link>
           </div>
