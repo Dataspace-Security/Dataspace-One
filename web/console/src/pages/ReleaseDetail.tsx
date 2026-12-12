@@ -388,11 +388,19 @@ export function ReleaseDetail({
     }
   };
   const actExtra = async (reason: string) => {
-    if (!extra || !row) return;
+    if (!extra || (!row && r.type !== "agent")) return;
     setBusy(true);
     setActionError(undefined);
     try {
-      if (extra === "force") await api.promoteRollout(row.id, true, reason);
+      if (r.type === "agent")
+        await releaseAction(
+          r,
+          extra === "all" ? "promote-all" : "halt",
+          reason,
+        );
+      else if (!row) return;
+      else if (extra === "force")
+        await api.promoteRollout(row.id, true, reason);
       else if (extra === "all")
         await api.promoteRolloutThroughRings(row.id, reason);
       else await api.haltRollout(row.id, reason);
@@ -409,38 +417,55 @@ export function ReleaseDetail({
   // Policy releases only: the rest of what the old rollout page could do.
   const canManage = status.data?.can_promote ?? false;
   const live = r.status === "rolling" || r.status === "held";
+  const haltBody =
+    "A one-way stop for this release only: it spreads no further, rings that have it keep it, and it cannot be resumed. To stop it for a while, use Pause. Emergency stop still stops the whole fleet.";
   const extras: {
     id: "force" | "all" | "halt";
     label: string;
     body: string;
   }[] =
-    row && canManage && live
-      ? [
-          ...(needsForceOf(row)
-            ? [
-                {
-                  id: "force" as const,
-                  label: "Promote anyway",
-                  body: "A check is holding this release. If you are sure, promote it anyway; it is recorded as an override in the audit log.",
-                },
-              ]
-            : []),
-          ...(canWalkRings(row.ring, ROLLOUT_RINGS)
-            ? [
-                {
-                  id: "all" as const,
-                  label: "Promote to all rings",
-                  body: "Walks the release through every remaining ring, stopping early if a check fails. Recorded in the audit log.",
-                },
-              ]
-            : []),
-          {
-            id: "halt" as const,
-            label: "Stop this release",
-            body: "A one-way stop for this release only: it spreads no further, rings that have it keep it, and it cannot be resumed. To stop it for a while, use Pause. Emergency stop still stops the whole fleet.",
-          },
-        ]
-      : [];
+    r.type === "agent"
+      ? live && r.actions?.includes("promote")
+        ? [
+            ...(r.ring < ROLLOUT_RINGS - 1
+              ? [
+                  {
+                    id: "all" as const,
+                    label: "Promote to all rings",
+                    body: "Walks the update through every remaining ring, stopping early if a check fails. Recorded in the audit log.",
+                  },
+                ]
+              : []),
+            { id: "halt" as const, label: "Stop this release", body: haltBody },
+          ]
+        : []
+      : row && canManage && live
+        ? [
+            ...(needsForceOf(row)
+              ? [
+                  {
+                    id: "force" as const,
+                    label: "Promote anyway",
+                    body: "A check is holding this release. If you are sure, promote it anyway; it is recorded as an override in the audit log.",
+                  },
+                ]
+              : []),
+            ...(canWalkRings(row.ring, ROLLOUT_RINGS)
+              ? [
+                  {
+                    id: "all" as const,
+                    label: "Promote to all rings",
+                    body: "Walks the release through every remaining ring, stopping early if a check fails. Recorded in the audit log.",
+                  },
+                ]
+              : []),
+            {
+              id: "halt" as const,
+              label: "Stop this release",
+              body: haltBody,
+            },
+          ]
+        : [];
   const exportAudit = () => {
     const blob = new Blob(
       [

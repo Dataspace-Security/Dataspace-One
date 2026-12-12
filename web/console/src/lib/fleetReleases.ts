@@ -16,13 +16,16 @@ export interface ReleaseCheck {
   detail?: string;
 }
 
-export type ReleaseAction = "promote" | "pause" | "resume" | "rollback";
+export type ReleaseAction =
+  "promote" | "pause" | "resume" | "rollback" | "promote-all" | "halt";
 
 export const ACTION_LABEL: Record<ReleaseAction, string> = {
   promote: "Promote",
   pause: "Pause",
   resume: "Resume",
   rollback: "Roll back",
+  "promote-all": "Promote to all rings",
+  halt: "Stop this release",
 };
 
 export interface FleetRelease {

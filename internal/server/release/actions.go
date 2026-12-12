@@ -9,12 +9,17 @@ const (
 	ActionPause    Action = "pause"
 	ActionResume   Action = "resume"
 	ActionRollback Action = "rollback"
+	// ActionPromoteAll walks a release through every remaining ring, each
+	// still behind its own gates; ActionHalt stops it where it is. Policy and
+	// agent releases have both; a patch has neither.
+	ActionPromoteAll Action = "promote-all"
+	ActionHalt       Action = "halt"
 )
 
 // ValidAction reports whether a names an action.
 func ValidAction(a Action) bool {
 	switch a {
-	case ActionPromote, ActionPause, ActionResume, ActionRollback:
+	case ActionPromote, ActionPause, ActionResume, ActionRollback, ActionPromoteAll, ActionHalt:
 		return true
 	}
 	return false
@@ -25,8 +30,8 @@ func ValidAction(a Action) bool {
 // the engines' existing endpoints, so their permissions, gates, two-person
 // rules and audit trails apply unchanged; nothing here is a second code path.
 //
-//	policy bundle: promote, pause, resume, rollback
-//	agent update:  promote, pause, resume, rollback (pause since 0642)
+//	policy bundle: promote, promote-all, pause, resume, rollback, halt
+//	agent update:  promote, promote-all, pause, resume, rollback, halt
 //	patch:         promote (advance), pause, resume (rolling back installed
 //	               patches is a recovery on the Patches page, not a release action)
 func EngineAction(t Type, a Action) (verb string, ok bool) {

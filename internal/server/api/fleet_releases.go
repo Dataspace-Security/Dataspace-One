@@ -412,7 +412,7 @@ func splitFleetReleaseID(id string) (release.Type, string, bool) {
 }
 
 // handleFleetReleaseAction is POST /api/v1/fleet-releases/{id}/{action}, with
-// action promote, pause, resume or rollback. It hands the request to the
+// action promote, promote-all, pause, resume, rollback or halt. It hands the request to the
 // release's own engine endpoint, so that endpoint's permission, gates,
 // two-person rule, reason handling and audit trail all apply exactly as when
 // the action is taken on the engine's own page. An action the engine does not
@@ -425,7 +425,7 @@ func (s *Server) handleFleetReleaseAction(w http.ResponseWriter, r *http.Request
 	}
 	action := release.Action(r.PathValue("action"))
 	if !release.ValidAction(action) {
-		writeError(w, r, http.StatusBadRequest, "action must be promote, pause, resume or rollback")
+		writeError(w, r, http.StatusBadRequest, "action must be promote, promote-all, pause, resume, rollback or halt")
 		return
 	}
 	verb, ok := release.EngineAction(typ, action)
@@ -439,6 +439,10 @@ func (s *Server) handleFleetReleaseAction(w http.ResponseWriter, r *http.Request
 		switch verb {
 		case "promote":
 			s.handlePromoteRollout(w, r)
+		case "promote-all":
+			s.handlePromoteRolloutThroughRings(w, r)
+		case "halt":
+			s.handleHaltRollout(w, r)
 		case "pause":
 			s.handlePauseRollout(w, r)
 		case "resume":
@@ -450,6 +454,10 @@ func (s *Server) handleFleetReleaseAction(w http.ResponseWriter, r *http.Request
 		switch verb {
 		case "promote":
 			s.handlePromoteAgentUpdate(w, r)
+		case "promote-all":
+			s.handlePromoteAgentUpdateThroughRings(w, r)
+		case "halt":
+			s.handleHaltAgentUpdate(w, r)
 		case "pause":
 			s.handlePauseAgentUpdate(w, r)
 		case "resume":

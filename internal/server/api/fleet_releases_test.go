@@ -164,4 +164,9 @@ func TestFleetReleaseActionRefusals(t *testing.T) {
 	if got := call("patch:DEP-1", "rollback"); got != http.StatusConflict {
 		t.Errorf("a patch has no release rollback: want 409, got %d", got)
 	}
+	for _, a := range []string{"promote-all", "halt"} {
+		if got := call("patch:DEP-1", a); got != http.StatusConflict {
+			t.Errorf("a patch has no %s: want 409, got %d", a, got)
+		}
+	}
 }

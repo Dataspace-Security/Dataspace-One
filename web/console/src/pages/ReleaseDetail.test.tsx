@@ -323,4 +323,55 @@ describe("Release detail", () => {
     await screen.findByText("Policy bundle v8");
     expect(await screen.findByText("Published versions")).toBeTruthy();
   });
+
+  it("offers an agent update Promote to all rings and Stop, through the release API", async () => {
+    vi.spyOn(fr, "fleetRelease").mockResolvedValue({
+      id: "7",
+      type: "agent",
+      title: "Agent 1.2.0",
+      status: "rolling",
+      ring: 1,
+      ring_name: "Canary",
+      scope: "All devices",
+      preset: "standard",
+      started_at: "2026-12-01T10:00:00Z",
+      ring_since: "2026-12-01T10:00:00Z",
+      actions: ["promote", "pause", "rollback"],
+      chart_data: [
+        { ring: 0, ring_name: "Pilot", devices: 2, devices_on_version: 2 },
+        { ring: 1, ring_name: "Canary", devices: 10, devices_on_version: 4 },
+      ],
+    });
+    vi.spyOn(fr, "releaseHistory").mockResolvedValue([]);
+    const act = vi.spyOn(fr, "releaseAction").mockResolvedValue({});
+    render(
+      <MemoryRouter initialEntries={["/releases/agent%3A7"]}>
+        <Routes>
+          <Route
+            path="/releases/:id"
+            element={<ReleaseDetail onUnauthenticated={() => {}} />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Promote to all rings" }),
+    );
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "all clear" },
+    });
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Promote to all rings" }).at(-1)!,
+    );
+    await waitFor(() =>
+      expect(act).toHaveBeenCalledWith(
+        expect.objectContaining({ id: "7", type: "agent" }),
+        "promote-all",
+        "all clear",
+      ),
+    );
+    expect(
+      screen.getByRole("button", { name: "Stop this release" }),
+    ).toBeTruthy();
+  });
 });

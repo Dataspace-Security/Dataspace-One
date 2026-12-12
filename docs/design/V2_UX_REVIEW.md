@@ -26,7 +26,7 @@ obvious place.
 | U2 | Ring cards and release rows appeared all at once and felt static. | Fixed: they rise in one after another, bars fill, the ring a release is in pulses. Respects reduced motion. |
 | U3 | Empty rings read "Passed" next to `0 / 0`, which looks like a bug. | Fixed: "Skipped · no devices". |
 | U4 | Policies showed the release twice: the rollout card and a one-line "POLICY Policy bundle v1" strip below it. | Fixed: the strip is gone; the card links to the release. |
-| U5 | In the Policies rollout card the ring names "Passed through" are cut off in the Pilot and Canary boxes. | Open: shorten to "Passed" with the reason in a tooltip. |
+| U5 | In the Policies rollout card the ring names "Passed through" are cut off in the Pilot and Canary boxes. | Fixed: the chip reads "Skipped", the tooltip says why. |
 | U6 | The Releases header holds a description, a window link, New release and Emergency stop; the description wraps to two lines. | Open: drop "This page replaces Publish & rollout" after the first release of v2. |
 
 ### Interaction (UX)
@@ -39,8 +39,8 @@ obvious place.
 | X4 | The policy page has no way back from Enforcing (only forward). | Open: "Move back to Warning" in the same menu, with the same preview. |
 | X5 | Release detail has two lists called "Health checks at …" and "Checks". | Fixed: the list is now "Check results". |
 | X6 | The editor shows "Where it stands" above the five steps, pushing the first step down. | Fixed: the editor shows it as one slim row (compact), the policy page keeps the full card. |
-| X7 | The Releases filter row has two segmented controls plus the status tabs; on a narrow window they overlap the New release menu. | Open: move Type into the same control group as Show. |
-| X8 | "Promote to all rings" and "Stop this release" exist only for policy releases. | Open: agent and patch engines need their own calls. |
+| X7 | The Releases filter row has two segmented controls plus the status tabs; on a narrow window they overlap the New release menu. | Checked: both already sit in one wrapping row; no change. |
+| X8 | "Promote to all rings" and "Stop this release" existed only for policy releases. | Fixed for agent updates (the release API now has promote-all and halt for policy and agent). A patch has neither by design: its engine only advances. |
 
 ### First-week admin
 
